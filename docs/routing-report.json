@@ -1,0 +1,364 @@
+{
+  "date": "2026-12-26",
+  "site": "https://hushsign.vercel.app",
+  "hosts": {
+    "hushsign.vercel.app": 12,
+    "validator.nymtech.net": 5,
+    "nym-exit.nl-12.silentriver.foo:9001": 2
+  },
+  "you": "140.232.64.x",
+  "chain": "152.55.181.69",
+  "bypass": "Browser blocked the direct request to bsc-testnet-rpc.publicnode.com.",
+  "samples": [
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 955
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 237
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1152
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 125
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1094
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 154
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 993
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1271
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 114
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1255
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 114
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1356
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 120
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1428
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1192
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 112
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1195
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 109
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1626
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 120
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 736
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1095
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 114
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1317
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 110
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1073
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 108
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1318
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1301
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 109
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1273
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 111
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1138
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 110
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1383
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1206
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 106
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1357
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 113
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1134
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 115
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1450
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1548
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 115
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1334
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 109
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1144
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 106
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1249
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1437
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 109
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1998
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 109
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1170
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 149
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 973
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1406
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 106
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1481
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 107
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1045
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 152
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1019
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1166
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 108
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1658
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 114
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1989
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 107
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1118
+    }
+  ]
+}

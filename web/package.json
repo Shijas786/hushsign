@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit",
     "test": "vitest run",
+    "report": "node report/run.mjs",
     "cosigner": "esbuild cosigner/main.ts --bundle --platform=node --format=esm --outfile=dist-cosigner/cosigner.mjs"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
     "esbuild": "0.28.2",
+    "playwright-core": "^1.56.1",
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vitest": "3.2.7"

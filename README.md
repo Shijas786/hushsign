@@ -1,8 +1,20 @@
-# Hushsign
+<p align="center"><img src="web/src/art/mark.svg" alt="" width="72"></p>
+<h1 align="center">Hushsign</h1>
+<p align="center">Approve team payments on BNB Chain without showing anyone where the signers are.</p>
+<p align="center"><a href="https://hushsign.vercel.app"><b>Open the app</b></a> · <a href="docs/ROUTING-REPORT.md">Routing report</a> · <a href="https://hushsign.vercel.app/#/verify">Verify a payment</a></p>
 
-Approve team payments on BNB Chain without showing anyone where the signers are.
+[![Hushsign home page: a sealed payment slip and a pen](docs/media/home.webp)](https://hushsign.vercel.app)
 
 A team wallet needs several people to approve each payment. Those approvals usually pass through a server that sees every signer's IP address next to their wallet. In Hushsign, payment requests, signatures and blockchain calls travel as messages over the [Nym](https://nym.com) mixnet.
+
+## Check it yourself
+
+| Do this | What you will see | You need |
+|---|---|---|
+| Open [the app](https://hushsign.vercel.app) and choose **Try it now** | A real Safe payment on BSC testnet, signed by you and our automated signer, in about a minute | No wallet, no BNB |
+| Open [this payroll](https://hushsign.vercel.app/#/verify/0xcc80bb9087da302514772086ba5f586bb6eed654ca53a527f39b798891e92069) and choose **Check on BNB Chain** | 12 people paid in one transaction, and the two signers who approved it | Nothing |
+| Open [Routing report](https://hushsign.vercel.app/#/routing) and choose **Try to skip Nym** | Your own browser blocking the direct call | Nothing |
+| Read [the published routing report](docs/ROUTING-REPORT.md) | Every host contacted, both IP addresses, and speed with and without Nym | Nothing |
 
 ## How it works
 
@@ -11,6 +23,17 @@ A team wallet needs several people to approve each payment. Those approvals usua
 3. Someone writes a payment. It is encrypted in the browser and left in the mailbox through Nym.
 4. The others collect it, check it and sign in the page.
 5. With enough signatures, anyone in the room sends the payment to BNB Chain, also through Nym.
+
+```mermaid
+flowchart LR
+  A[Signer's browser<br/>holds the keys] -- sealed messages --> N((Nym mixnet))
+  B[Another signer] -- sealed messages --> N
+  N --> M[Hushsign service<br/>mailbox and relay]
+  M --> C[BNB Chain<br/>Safe 1.4.1]
+  M --> F[MegaFuel<br/>pays the gas]
+```
+
+Calls take about 1.2 seconds through Nym and 0.1 directly ([measurements](docs/ROUTING-REPORT.md#4-speed-with-and-without-nym)). If Nym drops, sending stops. It never switches to a direct connection.
 
 ## Parts
 
@@ -23,6 +46,10 @@ A team wallet needs several people to approve each payment. Those approvals usua
 ## Pay a whole team
 
 A payroll slip pays up to 12 people with one set of signatures. Paste a list from a spreadsheet, check the names and amounts, and sign once. It uses Safe's own `MultiSendCallOnly` contract, so either everyone is paid or no one is. **Verify** reads the list back from BNB Chain.
+
+![A payroll slip signed by Ana and Ben and stamped Paid](docs/media/payroll.webp)
+
+![The Verify page listing the 12 people paid and the two valid signatures](docs/media/verify.webp)
 
 ## Try it alone
 
@@ -41,6 +68,20 @@ To do this, the page gives our signer that room's key, so our service can read t
 
 The website's host and Nym's network directory see your IP when the page loads and connects. Nym does not hide which wallets approved a payment: that is public on BNB Chain.
 
+## Built with BNB Chain
+
+| Part | How it is used |
+|---|---|
+| BSC testnet | Holds every Safe and payment |
+| [Safe 1.4.1](https://github.com/safe-global/safe-smart-account) | The team wallet, and `MultiSendCallOnly` for payroll. We wrote no contract that holds money |
+| [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain/developers/paymaster/overview/) | Pays the gas, so a signer's wallet can stay empty |
+
+## Limits
+
+- Testnet only. Payments are in BNB.
+- Signing keys live in the browser. Clearing its data removes them, so use testnet funds only.
+- The code has not been audited.
+
 ## Run it
 
 ```sh
@@ -54,6 +95,6 @@ To pay gas for signers with [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain
 
 For **Try it now**, also run `npm run cosigner` in `web`, then start `node dist-cosigner/cosigner.mjs` (Node 22). Give it and the mailbox the same `DATA_DIR` and a funded BSC testnet key in `COSIGNER_KEY`. The included `Dockerfile` runs both.
 
-Tests: `cargo test` in `mailbox`, `npm test` in `web`.
+Tests: `cargo test` in `mailbox`, `npm test` in `web`. `npm run report` in `web` measures the routes again.
 
-Keys are kept in the browser. Use testnet funds only.
+[MIT license](LICENSE)
