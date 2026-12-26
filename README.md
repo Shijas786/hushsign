@@ -65,7 +65,7 @@ The signing key lives in your browser. **Back up wallet** saves it and your room
 
 To do this, the page gives our signer that room's key, so our service can read that room. It never receives the key of a room you open with your team.
 
-## Who sees what
+## What we protect
 
 | | Your IP | Wallet addresses | Payment note |
 |---|---|---|---|
@@ -74,7 +74,7 @@ To do this, the page gives our signer that room's key, so our service can read t
 | BNB Chain | No | Yes | No |
 | Others in the room | No | Yes | Yes |
 
-The website's host and Nym's network directory see your IP when the page loads and connects. Nym does not hide which wallets approved a payment: that is public on BNB Chain.
+The website's host and Nym's network directory see your IP when the page loads and connects. Payments are public on BNB Chain: the Safe, the amounts, the recipients and the wallets that approved them. The app's [What we protect](https://hushsign.vercel.app/#/protect) page lists the limits too.
 
 ## Built with BNB Chain
 
@@ -103,6 +103,6 @@ To pay gas for signers with [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain
 
 For **Try it now**, also run `npm run cosigner` in `web`, then start `node dist-cosigner/cosigner.mjs` (Node 22). Give it and the mailbox the same `DATA_DIR` and a funded BSC testnet key in `COSIGNER_KEY`. The included `Dockerfile` runs both.
 
-Tests: `cargo test` in `mailbox`, `npm test` in `web`. `npm run report` in `web` measures the routes again.
+Tests: `cargo test` in `mailbox`, `npm test` in `web`. They run two signers from an empty room to a paid payroll, and check that nothing goes direct when Nym fails and that the signer pays when free gas fails. `npm run report` in `web` measures the routes again.
 
 [MIT license](LICENSE)

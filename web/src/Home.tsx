@@ -155,7 +155,7 @@ export function Home() {
       </div>)}</div>
     </section>
     <section className="band privacy">
-      <div><h2>Who sees what?</h2><a href="#/routing">Inspect your routes <ArrowUpRight size={17} /></a></div>
+      <div><h2>Who sees what?</h2><a href="#/protect">What we protect <ArrowUpRight size={17} /></a></div>
       <div>
         <p><b>BNB Chain</b> shows the wallets that approved the payment, the amount and recipient. Nym hides signers’ IP addresses from the chain, not wallet activity.</p>
         <p><b>The mailbox</b> sees message times and sizes, not contents. The service also forwards blockchain requests, which include public wallet data.</p>

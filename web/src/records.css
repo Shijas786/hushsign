@@ -50,3 +50,23 @@
   #report li div { grid-column:1/-1; grid-row:2 }
   .receipt { padding:24px 18px }
 }
+.protect .tests { margin-bottom:0 }
+.tests ul { list-style:none; padding:0; margin-top:14px; font-size:16px }
+.tests li { padding:12px 0 }
+.tests li+li { border-top:1px solid var(--line) }
+.seen { margin:52px 0 }
+.seen table { width:100%; margin-top:20px; border-collapse:collapse; font-size:16px }
+.seen th,.seen td { text-align:left; padding:14px 14px 14px 0; border-bottom:1px solid var(--line); font-weight:400 }
+.seen thead th { color:var(--mute); font-size:14px }
+.seen tbody th { font-weight:570 }
+.seen .no { color:var(--green) }
+.limits { display:grid; grid-template-columns:1fr 1.6fr; gap:44px; border-top:1px solid var(--line); padding:42px 0 60px }
+.limits p { margin-bottom:18px }
+.limits a { font-weight:570 }
+@media(max-width:800px) {
+  .limits { grid-template-columns:1fr; gap:22px; padding:32px 0 }
+  .seen { margin:36px 0 }
+  .seen table { font-size:14px }
+  .seen th,.seen td { padding:12px 8px 12px 0; vertical-align:top }
+  .seen thead th { font-size:12px }
+}
