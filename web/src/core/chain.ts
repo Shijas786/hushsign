@@ -1,0 +1,78 @@
+import { createPublicClient, custom, keccak256, type Address, type Hex, type TransactionReceipt } from 'viem';
+import { bscTestnet } from 'viem/chains';
+import type { PrivateKeyAccount } from 'viem/accounts';
+import { askChain, type RpcResult } from './net';
+import { safeAbi } from './safe';
+import type { SafeState } from './room';
+
+const NAMES: Record<string, string> = {
+  eth_call: 'Read the Safe', eth_getBalance: 'Read a balance', eth_estimateGas: 'Estimate gas',
+  eth_sendRawTransaction: 'Send a transaction to BNB Chain', eth_getTransactionReceipt: 'Check a transaction',
+};
+type Queued = { method: string; params: unknown[]; done: (r: RpcResult) => void; fail: (e: unknown) => void };
+let queue: Queued[] = [];
+
+/** Calls made together share one Nym message. */
+function flush() {
+  while (queue.length) {
+    const batch = queue.splice(0, 8);
+    const what = NAMES[batch[0].method] ?? 'Ask BNB Chain';
+    askChain(what, batch.map(({ method, params }) => ({ method, params }))).then(
+      (rs) => batch.forEach((q, i) => q.done(rs[i])),
+      (e) => batch.forEach((q) => q.fail(e)),
+    );
+  }
+}
+
+export const client = createPublicClient({
+  chain: bscTestnet,
+  transport: custom({
+    async request({ method, params }) {
+      const r = await new Promise<RpcResult>((done, fail) => {
+        if (!queue.length) setTimeout(flush, 5);
+        queue.push({ method, params: params ?? [], done, fail });
+      });
+      if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
+      return r.result;
+    },
+  }, { retryCount: 0 }),
+});
+
+export async function readSafe(safe: Address): Promise<SafeState> {
+  const at = { address: safe, abi: safeAbi } as const;
+  const [owners, threshold, nonce, balance] = await Promise.all([
+    client.readContract({ ...at, functionName: 'getOwners' }),
+    client.readContract({ ...at, functionName: 'getThreshold' }),
+    client.readContract({ ...at, functionName: 'nonce' }),
+    client.getBalance({ address: safe }),
+  ]);
+  return { owners: [...owners], threshold: Number(threshold), nonce: Number(nonce), balance };
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Signs in the page, so only the finished transaction leaves the browser. */
+export async function send(me: PrivateKeyAccount, call: { to: Address; data?: Hex; value?: bigint }): Promise<TransactionReceipt> {
+  const [nonce, gasPrice, gas] = await Promise.all([
+    client.getTransactionCount({ address: me.address, blockTag: 'pending' }),
+    client.getGasPrice(),
+    client.estimateGas({ account: me.address, ...call }),
+  ]);
+  const raw = await me.signTransaction({
+    ...call, chainId: bscTestnet.id, nonce, gasPrice, gas: (gas * 12n) / 10n, type: 'legacy',
+  });
+  const hash = keccak256(raw);
+  try {
+    await client.sendRawTransaction({ serializedTransaction: raw });
+  } catch (e) {
+    // A resent message can reach the chain twice; the second copy is refused but the first counts.
+    if (!(await client.getTransaction({ hash }).catch(() => null))) throw e;
+  }
+  for (let i = 0; i < 40; i++) {
+    const receipt = await client.getTransactionReceipt({ hash }).catch(() => null);
+    if (receipt?.status === 'reverted') throw new Error('BNB Chain rejected the transaction.');
+    if (receipt) return receipt;
+    await pause(2000);
+  }
+  throw new Error('BNB Chain has not confirmed the transaction yet. Check again before sending it twice.');
+}

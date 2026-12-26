@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Address, Hex } from 'viem';
+import { client, readSafe, send } from './core/chain';
+import { me } from './core/local';
+import { mailGet, mailPut } from './core/net';
+import { buildRoom, emptyRoom, pack, signPayment, slipStatus, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
+import { createdSafe, createSafeCall, executeCall } from './core/safe';
+import { open, randomHex, roomKeys, seal, type RoomKeys } from './core/seal';
+
+const POLL = 5000;
+type Entries = NonNullable<Awaited<ReturnType<typeof unpack>>>[];
+
+export function useRoom(secret: string) {
+  const account = useMemo(me, []);
+  const [room, setRoom] = useState<Room>(emptyRoom);
+  const [safe, setSafe] = useState<SafeState>();
+  const [loaded, setLoaded] = useState(false);
+  const [problem, setProblem] = useState('');
+  const keys = useRef<Promise<RoomKeys>>(undefined);
+  const log = useRef<Entries>([]);
+  const seen = useRef(0);
+  const turn = useRef<Promise<void>>(Promise.resolve());
+  const address = room.safes[0];
+
+  const collect = useCallback(() => {
+    turn.current = turn.current.catch(() => {}).then(async () => {
+      const k = await (keys.current ??= roomKeys(secret));
+      let more = true;
+      let fresh = false;
+      while (more) {
+        const r = await mailGet(k.id, seen.current);
+        for (const item of r.items ?? []) {
+          const text = await open(k, item.data).catch(() => '');
+          const entry = text && (await unpack(k.id, text));
+          if (entry) log.current.push(entry);
+          seen.current = Math.max(seen.current, item.seq);
+          fresh = true;
+        }
+        more = Boolean(r.more && r.items?.length);
+      }
+      if (fresh) setRoom(await buildRoom(log.current));
+      setLoaded(true);
+    });
+    return turn.current;
+  }, [secret]);
+
+  const post = useCallback(async (entry: Entry) => {
+    const k = await (keys.current ??= roomKeys(secret));
+    await mailPut(k.id, await seal(k, await pack(account, k.id, entry)));
+    await collect();
+  }, [secret, account, collect]);
+
+  const refresh = useCallback(async () => { if (address) setSafe(await readSafe(address)); }, [address]);
+
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const loop = async () => {
+      try {
+        await collect();
+        if (live) setProblem('');
+      } catch (e) {
+        if (live) setProblem((e as Error).message);
+      }
+      if (live) timer = setTimeout(loop, POLL);
+    };
+    void loop();
+    return () => { live = false; clearTimeout(timer); };
+  }, [collect]);
+
+  useEffect(() => { refresh().catch((e) => setProblem(e.message)); }, [refresh, room.slips.length]);
+
+  return {
+    account, room, safe, address, loaded, problem, refresh,
+    myBalance: () => client.getBalance({ address: account.address }),
+    join: (name: string) => post({ kind: 'join', name }),
+    openSafe: async (a: Address) => { await readSafe(a); await post({ kind: 'safe', safe: a }); },
+    createSafe: async (threshold: number) => {
+      const owners = room.members.map((m) => m.address);
+      const receipt = await send(account, createSafeCall(owners, threshold, BigInt(`0x${randomHex(16)}`)));
+      const made = createdSafe(receipt);
+      await post({ kind: 'safe', safe: made });
+      return made;
+    },
+    propose: async (to: Address, value: bigint, note: string) => {
+      if (!address) throw new Error('Open a Safe first.');
+      const s = await readSafe(address);
+      const open = room.slips.filter((x) => slipStatus(x, s).state !== 'closed' && !x.refused.length);
+      const nonce = Math.max(s.nonce, ...open.map((x) => x.payment.nonce + 1));
+      await post({ kind: 'propose', note, payment: { safe: address, to, value: value.toString(), nonce } });
+    },
+    sign: async (slip: Slip) =>
+      post({ kind: 'sign', hash: slip.hash, sig: await signPayment(account, slip.payment) }),
+    refuse: (slip: Slip) => post({ kind: 'refuse', hash: slip.hash }),
+    pay: async (slip: Slip): Promise<Hex> => {
+      const s = await readSafe(slip.payment.safe);
+      const { state, valid } = slipStatus(slip, s);
+      if (state !== 'ready') throw new Error('This payment is not ready to send.');
+      if (s.balance < BigInt(slip.payment.value)) throw new Error('The Safe does not hold enough test BNB.');
+      const r = await send(account, executeCall(slip.payment, valid.slice(0, s.threshold)));
+      await post({ kind: 'sent', hash: slip.hash, tx: r.transactionHash });
+      await refresh();
+      return r.transactionHash;
+    },
+  };
+}

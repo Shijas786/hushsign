@@ -1,0 +1,122 @@
+import { createNymMixnetClient } from '@nymproject/sdk-full-fat';
+import { randomHex } from './seal';
+
+export type Call = { at: number; what: string; to: string; route: 'nym' | 'direct'; why: string; ms?: number; ok?: boolean };
+export type Link = 'off' | 'connecting' | 'ready' | 'failed';
+
+export const MAILBOX: string = import.meta.env.VITE_MAILBOX ?? '';
+const NYM_API = 'https://validator.nymtech.net/api/';
+
+const calls: Call[] = [];
+const watchers = new Set<() => void>();
+let link: Link = 'off';
+let snapshot: { calls: Call[]; link: Link } = { calls: [], link };
+
+const changed = () => {
+  snapshot = { calls: [...calls], link };
+  watchers.forEach((f) => f());
+};
+export const netState = () => snapshot;
+export const watchNet = (f: () => void) => { watchers.add(f); return () => { watchers.delete(f); }; };
+const setLink = (v: Link) => { link = v; changed(); };
+
+async function logged<T>(c: Omit<Call, 'at'>, run: () => Promise<T>): Promise<T> {
+  const call: Call = { ...c, at: Date.now() };
+  calls.push(call);
+  changed();
+  const t = performance.now();
+  try {
+    const r = await run();
+    call.ok = true;
+    return r;
+  } catch (e) {
+    call.ok = false;
+    throw e;
+  } finally {
+    call.ms = Math.round(performance.now() - t);
+    changed();
+  }
+}
+
+const within = <T,>(p: Promise<T>, ms: number, msg: string) => {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    p, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(msg)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+};
+
+export type RpcResult = { result?: unknown; error?: { code: number; message: string } };
+type Reply = { req: string; error?: string; items?: { seq: number; id: string; data: string }[]; more?: boolean; results?: RpcResult[] };
+type Mail = { send: (o: object) => Promise<void>; address: string };
+const waiting = new Map<string, (r: Reply) => void>();
+
+let mail: Promise<Mail> | undefined;
+const openMail = () => (mail ??= (async () => {
+  setLink('connecting');
+  try {
+    if (!MAILBOX) throw new Error('No mailbox address is configured.');
+    return await logged(
+      { what: 'Connect to Nym', to: 'Nym gateway', route: 'direct', why: 'The first hop into Nym has to be direct.' },
+      async () => {
+        const nym = await createNymMixnetClient();
+        const address = new Promise<string>((r) =>
+          nym.events.subscribeToConnected((e) => { if (e.args.address) r(e.args.address); }));
+        nym.events.subscribeToTextMessageReceivedEvent((e) => {
+          try {
+            const r = JSON.parse(e.args.payload) as Reply;
+            waiting.get(r.req)?.(r);
+          } catch { /* not for us */ }
+        });
+        await nym.client.start({ clientId: randomHex(8), nymApiUrl: NYM_API, forceTls: true });
+        const me = await within(address, 60_000, 'Nym did not connect. Reload to try again.');
+        setLink('ready');
+        return {
+          address: me,
+          send: (o: object) => nym.client.send({
+            payload: { message: JSON.stringify(o), mimeType: 'text/plain' }, recipient: MAILBOX,
+          } as never) as Promise<void>,
+        };
+      },
+    );
+  } catch (e) {
+    setLink('failed');
+    throw e;
+  }
+})());
+
+/**
+ * The only way out of the app: every message and BNB Chain request is a Nym message to our
+ * service. Messages can be lost, so a request is resent until the mailbox answers.
+ * Repeats are harmless, and there is no direct fallback.
+ */
+async function ask(what: string, body: object): Promise<Reply> {
+  const m = await openMail();
+  return logged({ what, to: 'Hushsign service', route: 'nym', why: '' }, async () => {
+    const req = randomHex(8);
+    try {
+      for (let i = 0; i < 4; i++) {
+        const got = new Promise<Reply>((r) => waiting.set(req, r));
+        await m.send({ ...body, req, from: m.address });
+        const r = await within(got, 12_000, 'timeout').catch(() => null);
+        if (r?.error) throw new Error(`Hushsign said: ${r.error}`);
+        if (r) return r;
+      }
+      throw new Error('Hushsign did not answer through Nym. Nothing was sent another way.');
+    } finally {
+      waiting.delete(req);
+    }
+  });
+}
+
+export const mailPut = (room: string, data: string) =>
+  ask('Leave a sealed message', { op: 'put', room, id: randomHex(16), data });
+export const mailGet = (room: string, after: number) =>
+  ask('Collect sealed messages', { op: 'get', room, after });
+
+export async function askChain(what: string, calls: { method: string; params: unknown[] }[]): Promise<RpcResult[]> {
+  const r = await ask(what, { op: 'rpc', calls });
+  if (r.results?.length !== calls.length) throw new Error('BNB Chain sent an incomplete answer.');
+  return r.results;
+}
+
+export const connect = () => openMail();
