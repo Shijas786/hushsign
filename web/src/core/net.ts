@@ -154,7 +154,7 @@ export const homeIp = () => logged(
   { what: 'Look up your own IP', to: location.host, route: 'direct', why: 'You asked for it. Only this website sees it.' },
   async () => {
     const r = await fetch('/api/ip', { cache: 'no-store' });
-    if (!r.ok) throw new Error('This website could not read your IP.');
+    if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw new Error('IP comparison requires the hosted site’s IP endpoint.');
     return ((await r.json()) as { ip: string }).ip;
   },
 );

@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { newSecret, open, roomKeys, seal } from '../src/core/seal';
 import { buildRoom, nextNonce, pack, signPayment, slipStatus, unpack } from '../src/core/room';
@@ -92,4 +92,26 @@ test('the opener keeps the room even if someone else joins first', async () => {
   const room = await buildRoom([{ by: a.address, at: 1, entry: { kind: 'open' } }, join(b), link(b, stranger.address), join(a), link(a, mine)]);
   expect(room.opener).toBe(a.address);
   expect(room.safes).toEqual([mine]);
+});
+
+test('a paid stamp requires the exact payment hash in a success event from this Safe', async () => {
+  const { encodeAbiParameters, encodeEventTopics } = await import('viem');
+  const { client } = await import('../src/core/chain');
+  const { safeAbi } = await import('../src/core/safe');
+  const { confirmsSlip } = await import('../src/core/verify');
+  const hash = paymentHash(payment);
+  const tx = paymentHash({ ...payment, nonce: 2 });
+  const receipt = vi.spyOn(client, 'getTransactionReceipt').mockResolvedValue({
+    status: 'success',
+    logs: [{
+      address: payment.safe,
+      topics: encodeEventTopics({ abi: safeAbi, eventName: 'ExecutionSuccess', args: { txHash: hash } }),
+      data: encodeAbiParameters([{type:'uint256'}], [0n]),
+    }],
+  } as never);
+  try {
+    expect(await confirmsSlip(tx, payment.safe, hash)).toBe(true);
+    expect(await confirmsSlip(tx, stranger.address, hash)).toBe(false);
+    expect(await confirmsSlip(tx, payment.safe, paymentHash({...payment, nonce: 3}))).toBe(false);
+  } finally { receipt.mockRestore(); }
 });

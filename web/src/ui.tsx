@@ -56,16 +56,17 @@ export function Transit({stage}: {stage: string}) {
 }
 
 type Action = { children: ReactNode; run: (stage: (text: string) => void) => Promise<unknown>;
-  id?: string; busy?: string; disabled?: boolean; secondary?: boolean };
+  onBusy?: (busy: boolean) => void; id?: string; busy?: string; disabled?: boolean; secondary?: boolean };
 
-export function Act({ children, run, id, busy = 'Travelling through Nym…', disabled, secondary }: Action) {
+export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym…', disabled, secondary }: Action) {
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
   return <div className="action">
     <button id={id} type="button" className={secondary ? 'secondary' : ''} disabled={!!stage || disabled} onClick={async () => {
+      onBusy?.(true);
       setStage(busy);
       setError('');
-      try { await run(setStage); } catch (e) { setError((e as Error).message); } finally { setStage(''); }
+      try { await run(setStage); } catch (e) { setError((e as Error).message); } finally { setStage(''); onBusy?.(false); }
     }}>{stage ? <Radio className="pulse" /> : null}{children}</button>
     {stage && <Transit stage={stage} />}
     {error && <Problem message={error} />}

@@ -68,14 +68,15 @@ function Setup({r}: {r: RoomModel}) {
   const [name, setName] = useState('');
   const [need, setNeed] = useState(2);
   const [existing, setExisting] = useState('');
+  const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
   const { members } = r.room;
   const mine = members.some((m) => m.address === r.account.address);
   if (!mine) return <section className="paper form">
     <Mail className="accent" /><h2>Join the room</h2>
     <p>Use a name your team will recognize. You’ll sign with the wallet in this browser.</p>
-    <label>Your name<input id="name" autoComplete="off" placeholder="Name or alias" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
-    <Act id="join" run={(stage) => r.join(name.trim() || 'Signer', stage)}>Join room <ArrowRight /></Act>
+    <label>Your name<input disabled={busy} id="name" autoComplete="off" placeholder="Name or alias" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
+    <Act id="join" onBusy={setBusy} run={(stage) => r.join(name.trim() || 'Signer', stage)}>Join room <ArrowRight /></Act>
   </section>;
   const opener = members.find((m) => m.address === r.room.opener);
   if (r.room.opener !== r.account.address) return <section className="paper form">
@@ -85,41 +86,41 @@ function Setup({r}: {r: RoomModel}) {
   return <section className="paper form">
     <h2>Set up your Safe</h2>
     <div className="tabs">
-      <button aria-pressed={!opening} onClick={() => setOpening(false)}>Create a Safe</button>
-      <button aria-pressed={opening} onClick={() => setOpening(true)}>Open existing</button>
+      <button disabled={busy} aria-pressed={!opening} onClick={() => setOpening(false)}>Create a Safe</button>
+      <button disabled={busy} aria-pressed={opening} onClick={() => setOpening(true)}>Open existing</button>
     </div>
     {opening ? <>
       <p>Use a Safe on BSC testnet. Only existing owners with their keys in this browser can approve payments.</p>
-      <label>Safe address<input id="existing" placeholder="0x…" value={existing} onChange={(e) => setExisting(e.target.value.trim())} /></label>
-      <Act id="open" busy="Reading Safe through Nym…" run={(stage) => {
+      <label>Safe address<input disabled={busy} id="existing" placeholder="0x…" value={existing} onChange={(e) => setExisting(e.target.value.trim())} /></label>
+      <Act id="open" onBusy={setBusy} busy="Reading Safe through Nym…" run={(stage) => {
         if (!isAddress(existing)) throw new Error('Enter a complete Safe address.');
         return r.openSafe(existing, stage);
       }}>Open Safe <ArrowRight /></Act>
     </> : <>
       <p>Invite everyone first. Check each address before creating the Safe. Everyone listed will become an owner.</p>
       <label>Approvals needed
-        <span className="row"><input id="need" type="number" min={1} max={members.length} value={need || ''} onChange={(e) => setNeed(+e.target.value)} /> of {members.length} {members.length === 1 ? 'signer' : 'signers'}</span>
+        <span className="row"><input disabled={busy} id="need" type="number" min={1} max={members.length} value={need || ''} onChange={(e) => setNeed(+e.target.value)} /> of {members.length} {members.length === 1 ? 'signer' : 'signers'}</span>
       </label>
       {need > members.length && <p>Waiting for {need - members.length} more to join. To sign alone, set approvals to 1.</p>}
       <p className="hint">Allow about 20 seconds. Your browser wallet pays gas in test BNB.</p>
-      <Act id="create" busy="Checking signers…" disabled={!Number.isInteger(need) || need < 1 || need > members.length} run={(stage) => r.createSafe(need, stage)}>Create Safe <ArrowRight /></Act>
+      <Act id="create" onBusy={setBusy} busy="Checking signers…" disabled={!Number.isInteger(need) || need < 1 || need > members.length} run={(stage) => r.createSafe(need, stage)}>Create Safe <ArrowRight /></Act>
     </>}
   </section>;
 }
 
 function NewPayment({r, done}: {r: RoomModel; done: () => void}) {
+  const [busy, setBusy] = useState(false);
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   return <div className="form">
-    <label>Recipient address<input id="to" placeholder="0x…" spellCheck={false} value={to} onChange={(e) => setTo(e.target.value.trim())} /></label>
-    <label>Amount in test BNB<input id="amount" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.trim())} /></label>
-    <label>Private note <small>· Optional</small><textarea id="note" maxLength={280} value={note} placeholder="What’s this payment for?" onChange={(e) => setNote(e.target.value)} /></label>
+    <label>Recipient address<input disabled={busy} id="to" placeholder="0x…" spellCheck={false} value={to} onChange={(e) => setTo(e.target.value.trim())} /></label>
+    <label>Amount in test BNB<input disabled={busy} id="amount" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.trim())} /></label>
+    <label>Private note <small>· Optional</small><textarea disabled={busy} id="note" maxLength={280} value={note} placeholder="What’s this payment for?" onChange={(e) => setNote(e.target.value)} /></label>
     <p className="hint"><LockKeyhole />Notes are encrypted for the room. Wallets and the final amount are public.</p>
-    <Act id="propose" busy="Checking the payment number…" run={async (stage) => {
+    <Act id="propose" onBusy={setBusy} busy="Checking the payment number…" run={async (stage) => {
       if (!isAddress(to) || to === zeroAddress) throw new Error('Enter a valid, non-zero recipient address.');
       if (!/^(?:\d+\.?\d{0,18}|\.\d{1,18})$/.test(amount) || parseEther(amount) <= 0n) throw new Error('Enter a positive amount with up to 18 decimal places.');
-      if (parseEther(amount) > r.safe!.balance) throw new Error('Not enough test BNB. Fund the Safe, then refresh its balance.');
       await r.propose(to, parseEther(amount), note.trim(), stage);
       done();
     }}>Create payment slip <Feather /></Act>
@@ -144,7 +145,7 @@ function Ledger({r}: {r: RoomModel}) {
       <h2>{archived ? 'No history yet' : 'No pending payments'}</h2>
       <p>{archived ? 'Settled and closed slips will appear here.' : 'Fund your Safe and create a payment slip for the team to sign.'}</p>
     </div>}
-    {visible.map((s) => <PaymentSlip key={s.slip.hash} r={r} {...s} />)}
+    {visible.map((s,i) => <PaymentSlip first={i === 0} key={s.slip.hash} r={r} {...s} />)}
   </section>;
 }
 

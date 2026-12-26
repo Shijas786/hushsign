@@ -97,6 +97,7 @@ export function useRoom(secret: string) {
       const { members, safes, opener } = latest.current;
       if (safes.length) throw new Error('This room already has a Safe.');
       if (opener !== account.address) throw new Error('Only the person who opened this room can create the Safe.');
+      if (members.length !== room.members.length) throw new Error('A new signer joined. Review the owner list before creating the Safe.');
       const owners = members.map((m) => m.address);
       stage?.('Creating the Safe through Nym…');
       const receipt = await send(account, createSafeCall(owners, threshold, BigInt(`0x${randomHex(16)}`)));
@@ -109,6 +110,8 @@ export function useRoom(secret: string) {
       // If someone else's slip reached the mailbox first with the same number, take the next one.
       for (let i = 0; i < 5; i++) {
         const [s] = await Promise.all([readSafe(address), collect()]);
+        setSafe(s);
+        if (value > s.balance) throw new Error('Not enough test BNB. Fund the Safe and try again.');
         const payment = { safe: address, to, value: value.toString(), nonce: nextNonce(s, latest.current.slips) };
         await post({ kind: 'propose', note, payment }, stage);
         const mine = latest.current.slips.find((x) => x.hash === paymentHash(payment));

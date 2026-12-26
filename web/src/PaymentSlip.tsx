@@ -40,12 +40,12 @@ function useReceipt(slip: Slip, paid: boolean) {
     void check();
     return () => { live = false; };
   }, [hash, safe, ids, retry]);
-  return {tx, problem, retry: () => setRetry(retry + 1)};
+  return {tx: paid ? tx : undefined, problem, retry: () => setRetry(retry + 1)};
 }
 
-type Props = { r: RoomModel; slip: Slip; state: SlipState; refused: Address[]; valid: Slip['sigs'] };
+type Props = { r: RoomModel; slip: Slip; state: SlipState; refused: Address[]; valid: Slip['sigs']; first: boolean };
 
-export function PaymentSlip({r, slip, state, refused, valid}: Props) {
+export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
   const { payment, note } = slip;
   const { owners, threshold } = r.safe!;
   const { tx, problem, retry } = useReceipt(slip, state === 'paid');
@@ -89,8 +89,8 @@ export function PaymentSlip({r, slip, state, refused, valid}: Props) {
     {!matches ? <Problem message="This payment belongs to a different Safe. Don’t sign it." /> :
       <div className="controls">
         {canSign && <>
-          <Act id="sign" disabled={busy} busy="Signing in this browser…" run={act(r.sign)}><Feather />Sign</Act>
-          <Act id="refuse" disabled={busy} secondary run={act(r.refuse)}>Refuse</Act>
+          <Act id={first ? "sign" : undefined} disabled={busy} busy="Signing in this browser…" run={act(r.sign)}><Feather />Sign</Act>
+          <Act id={first ? "refuse" : undefined} disabled={busy} secondary run={act(r.refuse)}>Refuse</Act>
         </>}
         {state === 'waiting' && signed && <p className="hint"><Check />You signed. Waiting for the other signers.</p>}
         {state === 'ready' && <>
