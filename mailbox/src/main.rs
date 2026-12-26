@@ -29,6 +29,7 @@ enum Request {
     Put { room: String, id: String, data: String },
     Get { room: String, after: i64 },
     Rpc { calls: Vec<Value> },
+    Exit,
 }
 
 fn reply(req: &str, result: Result<Value>) -> Vec<u8> {
@@ -75,7 +76,7 @@ async fn main() -> Result<()> {
                         Request::Get { room, after } => store
                             .get(&room, after)
                             .map(|(items, more)| json!({ "items": items, "more": more })),
-                        Request::Rpc { calls } => {
+                        request => {
                             let Ok(slot) = slots.clone().try_acquire_owned() else {
                                 let busy = reply(&req, Err(anyhow::anyhow!("busy, try again")));
                                 let _ = sender.send_message(to, busy, Default::default()).await;
@@ -84,7 +85,10 @@ async fn main() -> Result<()> {
                             let relay = relay.clone();
                             tokio::spawn(async move {
                                 let _slot = slot;
-                                let result = relay.run(calls).await.map(|r| json!({ "results": r }));
+                                let result = match request {
+                                    Request::Rpc { calls } => relay.run(calls).await.map(|r| json!({ "results": r })),
+                                    _ => relay.exit_ip().await.map(|ip| json!({ "ip": ip })),
+                                };
                                 let _ = sender.send_message(to, reply(&req, result), Default::default()).await;
                             });
                             continue;

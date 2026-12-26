@@ -1,7 +1,7 @@
 import { createNymMixnetClient } from '@nymproject/sdk-full-fat';
 import { randomHex } from './seal';
 
-export type Call = { at: number; what: string; to: string; route: 'nym' | 'direct'; why: string; ms?: number; ok?: boolean };
+export type Call = { at: number; what: string; to: string; route: 'nym' | 'direct'; why: string; ms?: number; ok?: boolean; blocked?: boolean };
 export type Link = 'off' | 'connecting' | 'ready' | 'failed';
 
 export const MAILBOX: string = import.meta.env.VITE_MAILBOX ?? '';
@@ -46,7 +46,7 @@ const within = <T,>(p: Promise<T>, ms: number, msg: string) => {
 };
 
 export type RpcResult = { result?: unknown; error?: { code: number; message: string } };
-type Reply = { req: string; error?: string; items?: { seq: number; id: string; data: string }[]; more?: boolean; results?: RpcResult[] };
+type Reply = { req: string; error?: string; items?: { seq: number; id: string; data: string }[]; more?: boolean; results?: RpcResult[]; ip?: string };
 type Mail = { send: (o: object) => Promise<void>; address: string };
 const waiting = new Map<string, (r: Reply) => void>();
 
@@ -117,6 +117,36 @@ export async function askChain(what: string, calls: { method: string; params: un
   const r = await ask(what, { op: 'rpc', calls });
   if (r.results?.length !== calls.length) throw new Error('BNB Chain sent an incomplete answer.');
   return r.results;
+}
+
+export const exitIp = async () => (await ask('Ask which IP BNB Chain sees', { op: 'exit' })).ip!;
+
+/** The page host already sees this address when the page loads. */
+export const homeIp = () => logged(
+  { what: 'Look up your own IP', to: location.host, route: 'direct', why: 'You asked for it. Only this website sees it.' },
+  async () => {
+    const r = await fetch('/api/ip', { cache: 'no-store' });
+    if (!r.ok) throw new Error('This website could not read your IP.');
+    return ((await r.json()) as { ip: string }).ip;
+  },
+);
+
+/** Tries to skip Nym on purpose. Passes only if the browser itself reports blocking the request. */
+export async function tryBypass(): Promise<{ blocked: boolean; host: string }> {
+  const url = 'https://bsc-testnet-rpc.publicnode.com/';
+  const host = new URL(url).host;
+  let blocked = false;
+  const seen = (e: SecurityPolicyViolationEvent) => { if (e.blockedURI.includes(host)) blocked = true; };
+  document.addEventListener('securitypolicyviolation', seen);
+  const call: Call = { at: Date.now(), what: 'Bypass test', to: host, route: 'direct', why: 'Deliberate attempt to skip Nym.' };
+  calls.push(call);
+  await fetch(url, { method: 'POST', body: '{}' }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 200));
+  document.removeEventListener('securitypolicyviolation', seen);
+  call.blocked = blocked;
+  call.ok = !blocked;
+  changed();
+  return { blocked, host };
 }
 
 export const connect = () => openMail();

@@ -5,6 +5,7 @@ use serde::Serialize;
 pub const MAX_ITEM: usize = 8 * 1024;
 const MAX_PER_ROOM: i64 = 500;
 const KEEP_SECS: i64 = 30 * 24 * 3600;
+const MAX_TOTAL: i64 = 400 * 1024 * 1024;
 const PAGE_BYTES: usize = 24 * 1024;
 
 #[derive(Serialize)]
@@ -36,7 +37,19 @@ impl Store {
     pub fn put(&self, room: &str, id: &str, data: &str) -> Result<()> {
         ensure!(is_hex(room, 64) && is_hex(id, 32), "bad room or id");
         ensure!(!data.is_empty() && data.len() <= MAX_ITEM, "bad size");
-        self.0.execute("DELETE FROM items WHERE at < unixepoch() - ?1", [KEEP_SECS])?;
+        // Rooms expire whole: an old message in an active room can still be needed.
+        self.0.execute(
+            "DELETE FROM items WHERE room IN
+               (SELECT room FROM items GROUP BY room HAVING max(at) < unixepoch() - ?1)",
+            [KEEP_SECS],
+        )?;
+        let used: i64 = self.0.query_row(
+            "SELECT (page_count - freelist_count) * page_size
+             FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()",
+            [],
+            |r| r.get(0),
+        )?;
+        ensure!(used < MAX_TOTAL, "the mailbox is full");
         let n: i64 =
             self.0.query_row("SELECT count(*) FROM items WHERE room = ?1", [room], |r| r.get(0))?;
         ensure!(n < MAX_PER_ROOM, "room is full");
@@ -84,6 +97,19 @@ mod tests {
         assert_eq!(page[0].data.len(), MAX_ITEM);
         let (rest, more) = s.get(&a, page[2].seq).unwrap();
         assert_eq!((rest.len(), more), (2, false));
+        assert!(s.get(&b, 0).unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn active_rooms_keep_old_messages() {
+        let s = Store::open(":memory:").unwrap();
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        s.put(&a, &"1".repeat(32), "safe").unwrap();
+        s.put(&b, &"1".repeat(32), "gone").unwrap();
+        s.0.execute("UPDATE items SET at = at - 40 * 24 * 3600", []).unwrap();
+        s.0.execute("INSERT INTO items(room, id, data) VALUES (?1, 'x', 'new')", [&a]).unwrap();
+        s.put(&a, &"2".repeat(32), "newer").unwrap();
+        assert_eq!(s.get(&a, 0).unwrap().0.len(), 3);
         assert!(s.get(&b, 0).unwrap().0.is_empty());
     }
 

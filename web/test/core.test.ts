@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { newSecret, open, roomKeys, seal } from '../src/core/seal';
-import { buildRoom, pack, signPayment, slipStatus, unpack } from '../src/core/room';
+import { buildRoom, nextNonce, pack, signPayment, slipStatus, unpack } from '../src/core/room';
 import { paymentHash, type Payment } from '../src/core/safe';
 
 const person = () => privateKeyToAccount(generatePrivateKey());
@@ -29,10 +29,10 @@ test('signatures count in any order, once each, and only from owners', async () 
   const sign = async (p: typeof a) => ({ by: p.address, at: 1, entry: { kind: 'sign' as const, hash, sig: await signPayment(p, payment) } });
   const propose = { by: a.address, at: 1, entry: { kind: 'propose' as const, payment, note: '' } };
   const one = await buildRoom([await sign(a), await sign(a), await sign(stranger), propose]);
-  expect(slipStatus(one.slips[0], safe)).toMatchObject({ state: 'waiting', valid: [{ by: a.address }] });
+  expect(slipStatus(one.slips[0], safe, one.slips)).toMatchObject({ state: 'waiting', valid: [{ by: a.address }] });
   const two = await buildRoom([await sign(b), await sign(a), propose]);
-  expect(slipStatus(two.slips[0], safe).state).toBe('ready');
-  expect(slipStatus(two.slips[0], { ...safe, nonce: 5 }).state).toBe('closed');
+  expect(slipStatus(two.slips[0], safe, two.slips).state).toBe('ready');
+  expect(slipStatus(two.slips[0], { ...safe, nonce: 5 }, two.slips).state).toBe('closed');
 });
 
 test('a signature for a changed amount is ignored', async () => {
@@ -42,4 +42,29 @@ test('a signature for a changed amount is ignored', async () => {
     { by: a.address, at: 1, entry: { kind: 'sign', hash: paymentHash(payment), sig } },
   ]);
   expect(room.slips[0].sigs).toHaveLength(0);
+});
+
+const propose = (by: typeof a, p: Payment) => ({ by: by.address, at: 1, entry: { kind: 'propose' as const, payment: p, note: '' } });
+
+test('malformed entries are dropped even when signed', async () => {
+  const bad = [null, { kind: 'propose' }, { kind: 'sign', hash: 1 }, { kind: 'propose', note: '', payment: { ...payment, value: 'x' } }];
+  for (const entry of bad) expect(await unpack('r', await pack(a, 'r', entry as never))).toBeNull();
+});
+
+test('one payment holds each number, and a refused one frees it', async () => {
+  const later = { ...payment, value: '2' };
+  const queued = { ...payment, nonce: 5 };
+  const entries = [propose(a, payment), propose(b, later), propose(a, queued)];
+  const room = await buildRoom(entries);
+  expect(room.slips.map((s) => slipStatus(s, safe, room.slips).state)).toEqual(['waiting', 'replaced', 'queued']);
+  expect(nextNonce(safe, room.slips)).toBe(6);
+  const no = await buildRoom([propose(a, payment), propose(a, queued), { by: b.address, at: 2, entry: { kind: 'refuse', hash: paymentHash(payment) } }]);
+  expect(slipStatus(no.slips[0], safe, no.slips).state).toBe('refused');
+  expect(nextNonce(safe, no.slips)).toBe(4);
+});
+
+test('a slip from someone who is not an owner cannot hold a number', async () => {
+  const room = await buildRoom([propose(stranger, payment)]);
+  expect(slipStatus(room.slips[0], safe, room.slips).state).toBe('replaced');
+  expect(nextNonce(safe, room.slips)).toBe(4);
 });

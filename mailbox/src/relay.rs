@@ -40,6 +40,12 @@ impl Relay {
         Ok(Self { http, nodes })
     }
 
+    /// The address BNB Chain nodes see for every relayed call.
+    pub async fn exit_ip(&self) -> Result<String> {
+        let ip = self.http.get("https://api.ipify.org").send().await?.error_for_status()?.text().await?;
+        Ok(ip.trim().parse::<std::net::IpAddr>()?.to_string())
+    }
+
     /// Answers in the order the calls were made, trying each node until one responds.
     pub async fn run(&self, calls: Vec<Value>) -> Result<Vec<Value>> {
         check(&calls)?;
@@ -49,10 +55,13 @@ impl Relay {
             .map(|(id, c)| json!({"jsonrpc": "2.0", "id": id, "method": c["method"], "params": c["params"]}))
             .collect();
         for node in &self.nodes {
-            let Ok(res) = self.http.post(node).json(&batch).send().await else { continue };
-            let Ok(text) = res.text().await else { continue };
-            let Ok(Value::Array(mut out)) = serde_json::from_str(&text) else { continue };
-            ensure!(text.len() <= MAX_REPLY, "the answer is too large");
+            let Ok(mut res) = self.http.post(node).json(&batch).send().await else { continue };
+            let mut body = Vec::new();
+            while let Ok(Some(part)) = res.chunk().await {
+                ensure!(body.len() + part.len() <= MAX_REPLY, "the answer is too large");
+                body.extend_from_slice(&part);
+            }
+            let Ok(Value::Array(mut out)) = serde_json::from_slice(&body) else { continue };
             if out.len() != calls.len() {
                 continue;
             }
