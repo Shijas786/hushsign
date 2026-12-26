@@ -47,7 +47,7 @@ const within = <T,>(p: Promise<T>, ms: number, msg: string) => {
 
 export type RpcResult = { result?: unknown; error?: { code: number; message: string } };
 type Reply = { req: string; error?: string; items?: { seq: number; id: string; data: string }[]; more?: boolean; results?: RpcResult[]; ip?: string };
-type Mail = { send: (o: object) => Promise<void>; address: string };
+type Mail = { send: (o: object) => Promise<void>; address: string; stop: () => void };
 const waiting = new Map<string, (r: Reply) => void>();
 
 let mail: Promise<Mail> | undefined;
@@ -67,11 +67,13 @@ const openMail = () => (mail ??= (async () => {
             waiting.get(r.req)?.(r);
           } catch { /* not for us */ }
         });
-        await nym.client.start({ clientId: randomHex(8), nymApiUrl: NYM_API, forceTls: true });
-        const me = await within(address, 60_000, 'Nym did not connect. Reload to try again.');
+        const stop = () => void nym.client.stop().catch(() => {});
+        const start = nym.client.start({ clientId: randomHex(8), nymApiUrl: NYM_API, forceTls: true });
+        const me = await within(start.then(() => address), 30_000, 'Nym did not connect.').catch((e) => { stop(); throw e; });
         setLink('ready');
         return {
           address: me,
+          stop,
           send: (o: object) => nym.client.send({
             payload: { message: JSON.stringify(o), mimeType: 'text/plain' }, recipient: MAILBOX,
           } as never) as Promise<void>,
@@ -80,9 +82,17 @@ const openMail = () => (mail ??= (async () => {
     );
   } catch (e) {
     setLink('failed');
+    mail = undefined;
     throw e;
   }
 })());
+
+/** Drops a connection that stopped answering. The next one uses a new client id, so Nym picks a gateway again. */
+async function retire(old: Mail) {
+  if ((await mail?.catch(() => undefined)) !== old) return;
+  mail = undefined;
+  old.stop();
+}
 
 /**
  * The only way out of the app: every message and BNB Chain request is a Nym message to our
@@ -90,16 +100,18 @@ const openMail = () => (mail ??= (async () => {
  * Repeats are harmless, and there is no direct fallback.
  */
 async function ask(what: string, body: object): Promise<Reply> {
-  const m = await openMail();
+  await openMail().catch(openMail);
   return logged({ what, to: 'Hushsign service', route: 'nym', why: '' }, async () => {
     const req = randomHex(8);
     try {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 6; i++) {
+        const m = await openMail().catch(openMail);
         const got = new Promise<Reply>((r) => waiting.set(req, r));
         await m.send({ ...body, req, from: m.address });
-        const r = await within(got, 12_000, 'timeout').catch(() => null);
+        const r = await within(got, 8_000, 'timeout').catch(() => null);
         if (r?.error) throw new Error(`Hushsign said: ${r.error}`);
         if (r) return r;
+        if (i % 2) await retire(m);
       }
       throw new Error('Hushsign did not answer through Nym. Nothing was sent another way.');
     } finally {
