@@ -45,7 +45,8 @@ function Fund({safe, refresh}: {safe: string; refresh: () => Promise<void>}) {
     <p>This Safe is empty. Test BNB and test USDT are free and have no value.</p>
     <ol>
       <li>Copy the message for BNB Chain’s bot.<Copy value={`I would like to get tBNB to my wallet ${safe}`} label="Copy message" /></li>
-      <li>Send it to <a href="https://t.me/bnbchain_official_bot" target="_blank" rel="noreferrer">@bnbchain_official_bot <ArrowUpRight size={14} /></a> on Telegram. For USDT, use the <a href="https://www.bnbchain.org/en/testnet-faucet" target="_blank" rel="noreferrer">BNB Chain faucet <ArrowUpRight size={14} /></a>.</li>
+      <li>Send it to <a href="https://t.me/bnbchain_official_bot" target="_blank" rel="noreferrer">@bnbchain_official_bot <ArrowUpRight size={14} /></a> on Telegram.</li>
+      <li>For USDT, use the <a href="https://www.bnbchain.org/en/testnet-faucet" target="_blank" rel="noreferrer">BNB Chain faucet <ArrowUpRight size={14} /></a>. It gives 10 USDT a day, but only to a wallet that holds 0.002 BNB on BNB Chain mainnet. Claim to your own wallet, then send the USDT to this Safe.</li>
       <li>Check the balance here.<Act secondary busy="Reading balance through Nym…" run={refresh}>Check balance</Act></li>
     </ol>
     <p className="hint">Those sites see your IP address and the Safe’s address.</p>
