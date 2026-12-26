@@ -1,8 +1,10 @@
 import { expect, test, vi } from 'vitest';
+import { decodeFunctionData, size } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { newSecret, open, roomKeys, seal } from '../src/core/seal';
 import { buildRoom, nextNonce, pack, signPayment, slipStatus, unpack } from '../src/core/room';
-import { paymentHash, type Payment } from '../src/core/safe';
+import { readList } from '../src/core/list';
+import { executeCall, MAX_PAYEES, paymentHash, paying, readBatch, safeAbi, type Payment } from '../src/core/safe';
 
 const person = () => privateKeyToAccount(generatePrivateKey());
 const [a, b, stranger] = [person(), person(), person()];
@@ -121,4 +123,45 @@ test('a paid stamp requires an exact success event from a genuine Safe at the pa
     expect(await confirmsSlip(tx, stranger.address, hash)).toBe(false);
     expect(await confirmsSlip(tx, payment.safe, paymentHash({...payment, nonce: 3}))).toBe(false);
   } finally { vi.restoreAllMocks(); }
+});
+
+const payees = [{ to: a.address, value: '5', name: 'Ana' }, { to: b.address, value: '7' }];
+const payroll: Payment = { safe: a.address, nonce: 4, ...paying(payees) };
+
+test('a payroll call pays exactly the people on the list', () => {
+  const { args } = decodeFunctionData({ abi: safeAbi, data: executeCall(payroll, [{ by: a.address, sig: '0x12' }]).data });
+  expect(args![3]).toBe(1);
+  expect(readBatch(args![2] as `0x${string}`)).toEqual(payees.map(({ to, value }) => ({ to, value })));
+  expect(paymentHash({ ...payroll, pays: [payees[1], payees[0]] })).not.toBe(paymentHash(payroll));
+  expect(readBatch('0x1234')).toBeNull();
+});
+
+test('a payroll whose total or destination does not match its list is dropped', async () => {
+  const send = async (p: Payment) => unpack('r', await pack(a, 'r', { kind: 'propose', note: '', payment: p }));
+  expect(await send(payroll)).not.toBeNull();
+  expect(await send({ ...payroll, value: '1' })).toBeNull();
+  expect(await send({ ...payroll, to: b.address })).toBeNull();
+  expect(await send({ ...payroll, pays: [] })).toBeNull();
+});
+
+test('the longest payroll fits in one mailbox message', async () => {
+  const list = Array.from({ length: MAX_PAYEES }, () => ({ to: person().address, value: '123456789012345678901', name: '名'.repeat(24) }));
+  const keys = await roomKeys(newSecret());
+  const text = await pack(a, keys.id, { kind: 'propose', note: '名'.repeat(280), payment: { ...payroll, ...paying(list) } });
+  expect((await seal(keys, text)).length).toBeLessThanOrEqual(8 * 1024);
+});
+
+test('the longest payroll with four signatures is small enough for free gas', () => {
+  const list = Array.from({ length: MAX_PAYEES }, () => ({ to: person().address, value: '1' }));
+  const sigs = Array.from({ length: 4 }, () => ({ by: person().address, sig: `0x${'11'.repeat(65)}` as const }));
+  const envelope = 120;
+  expect(size(executeCall({ ...payroll, ...paying(list) }, sigs).data) + envelope).toBeLessThanOrEqual(2048);
+});
+
+test('a pasted list is read without guessing amounts', () => {
+  const [x, y] = [a.address, b.address];
+  expect(readList(`Name,Address,Amount\nAna,${x},0.5\n${y}\t2\tBen`)).toEqual([
+    { name: 'Ana', to: x, amount: '0.5' }, { name: 'Ben', to: y, amount: '2' }]);
+  expect(readList(`Ana, ${x}, 1,000`)![0].amount).toBe('');
+  expect(readList(x)).toBeNull();
 });

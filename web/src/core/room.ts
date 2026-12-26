@@ -1,6 +1,6 @@
 import { getAddress, isAddress, isAddressEqual, isHash, isHex, verifyMessage, type Address, type Hex } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';
-import { paymentHash, safeTypedData, signedBy, type Payment } from './safe';
+import { BATCH, MAX_PAYEES, paymentHash, safeTypedData, signedBy, type Payment } from './safe';
 
 export type Entry =
   | { kind: 'open' }
@@ -29,6 +29,14 @@ export async function pack(me: PrivateKeyAccount, roomId: string, entry: Entry):
   return JSON.stringify({ body, sig: await me.signMessage({ message: `Hushsign ${roomId}\n${body}` }) });
 }
 
+const amount = (v: unknown) => typeof v === 'string' && /^\d{1,60}$/.test(v);
+
+/** The total and destination shown on a payroll slip must be the ones its list adds up to. */
+const goodList = (p: Payment) => p.pays === undefined || (
+  Array.isArray(p.pays) && p.pays.length > 1 && p.pays.length <= MAX_PAYEES && isAddressEqual(p.to, BATCH) &&
+  p.pays.every((x) => isAddress(x?.to) && amount(x.value) && (x.name === undefined || typeof x.name === 'string')) &&
+  p.pays.reduce((n, x) => n + BigInt(x.value), 0n) === BigInt(p.value));
+
 function wellFormed(e: Entry): boolean {
   switch (e?.kind) {
     case 'open': return true;
@@ -37,7 +45,7 @@ function wellFormed(e: Entry): boolean {
     case 'propose': {
       const p = e.payment;
       return typeof e.note === 'string' && isAddress(p?.safe) && isAddress(p.to) &&
-        typeof p.value === 'string' && /^\d{1,60}$/.test(p.value) && Number.isSafeInteger(p.nonce) && p.nonce >= 0;
+        amount(p.value) && Number.isSafeInteger(p.nonce) && p.nonce >= 0 && goodList(p);
     }
     case 'sign': return isHash(e.hash) && isHex(e.sig) && e.sig.length === 132;
     case 'refuse': return isHash(e.hash);

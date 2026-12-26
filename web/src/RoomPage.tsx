@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { formatEther, isAddress, isAddressEqual, parseEther, zeroAddress } from 'viem';
+import { formatEther, isAddress, isAddressEqual } from 'viem';
 import { QRCodeSVG } from 'qrcode.react';
-import { ArrowRight, Feather, LockKeyhole, Mail, Plus, RefreshCw, Users, Wallet, X } from 'lucide-react';
+import { ArrowRight, LockKeyhole, Mail, Plus, RefreshCw, Users, Wallet, X } from 'lucide-react';
 import { saveRoom, savedRooms } from './core/local';
 import { slipStatus } from './core/room';
 import { useRoom } from './useRoom';
 import { Act, Chain, Copy, Problem, scan, short, Transit } from './ui';
+import { NewPayment } from './NewPayment';
 import { PaymentSlip } from './PaymentSlip';
 import { TryRoom } from './TryRoom';
 import wax from './art/wax.webp';
@@ -107,25 +108,6 @@ function Setup({r}: {r: RoomModel}) {
       <Act id="create" onBusy={setBusy} busy="Checking signers…" disabled={!Number.isInteger(need) || need < 1 || need > members.length} run={(stage) => r.createSafe(need, stage)}>Create Safe <ArrowRight /></Act>
     </>}
   </section>;
-}
-
-function NewPayment({r, done}: {r: RoomModel; done: () => void}) {
-  const [busy, setBusy] = useState(false);
-  const [to, setTo] = useState('');
-  const [amount, setAmount] = useState('');
-  const [note, setNote] = useState('');
-  return <div className="form">
-    <label>Recipient address<input disabled={busy} id="to" placeholder="0x…" spellCheck={false} value={to} onChange={(e) => setTo(e.target.value.trim())} /></label>
-    <label>Amount in test BNB<input disabled={busy} id="amount" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value.trim())} /></label>
-    <label>Private note <small>· Optional</small><textarea disabled={busy} id="note" maxLength={280} value={note} placeholder="What’s this payment for?" onChange={(e) => setNote(e.target.value)} /></label>
-    <p className="hint"><LockKeyhole />Notes are encrypted for the room. Wallets and the final amount are public.</p>
-    <Act id="propose" onBusy={setBusy} busy="Checking the payment number…" run={async (stage) => {
-      if (!isAddress(to) || to === zeroAddress) throw new Error('Enter a valid, non-zero recipient address.');
-      if (!/^(?:\d+\.?\d{0,18}|\.\d{1,18})$/.test(amount) || parseEther(amount) <= 0n) throw new Error('Enter a positive amount with up to 18 decimal places.');
-      await r.propose(to, parseEther(amount), note.trim(), stage);
-      done();
-    }}>Create payment slip <Feather /></Act>
-  </div>;
 }
 
 function Ledger({r}: {r: RoomModel}) {

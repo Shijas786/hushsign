@@ -4,7 +4,7 @@ import { client, readSafe, send } from './core/chain';
 import { me, savedRooms } from './core/local';
 import { mailGet, mailPut } from './core/net';
 import { buildRoom, emptyRoom, nextNonce, pack, signPayment, slipStatus, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
-import { createdSafe, createSafeCall, executeCall, paymentHash } from './core/safe';
+import { createdSafe, createSafeCall, executeCall, paymentHash, paying, type Payee } from './core/safe';
 import { open, randomHex, roomKeys, seal, type RoomKeys } from './core/seal';
 import { knownSafe } from './core/verify';
 
@@ -110,14 +110,15 @@ export function useRoom(secret: string) {
       await post({ kind: 'safe', safe: made }, stage);
       return made;
     },
-    propose: async (to: Address, value: bigint, note: string, stage?: Stage) => {
+    propose: async (payees: Payee[], note: string, stage?: Stage) => {
       if (!address) throw new Error('Open a Safe first.');
+      const order = paying(payees);
       // If someone else's slip reached the mailbox first with the same number, take the next one.
       for (let i = 0; i < 5; i++) {
         const [s] = await Promise.all([readSafe(address), collect()]);
         setSafe(s);
-        if (value > s.balance) throw new Error('Not enough test BNB. Fund the Safe and try again.');
-        const payment = { safe: address, to, value: value.toString(), nonce: nextNonce(s, latest.current.slips) };
+        if (BigInt(order.value) > s.balance) throw new Error('Not enough test BNB. Fund the Safe and try again.');
+        const payment = { safe: address, ...order, nonce: nextNonce(s, latest.current.slips) };
         await post({ kind: 'propose', note, payment }, stage);
         const mine = latest.current.slips.find((x) => x.hash === paymentHash(payment));
         if (mine && slipStatus(mine, s, latest.current.slips).state !== 'replaced') return;

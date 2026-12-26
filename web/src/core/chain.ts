@@ -1,4 +1,4 @@
-import { createPublicClient, custom, keccak256, toHex, type Address, type Hex, type TransactionReceipt } from 'viem';
+import { createPublicClient, custom, keccak256, size, toHex, type Address, type Hex, type TransactionReceipt } from 'viem';
 import { bscTestnet } from 'viem/chains';
 import type { PrivateKeyAccount } from 'viem/accounts';
 import { askChain, type RpcResult } from './net';
@@ -49,6 +49,9 @@ export async function readSafe(safe: Address): Promise<SafeState> {
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** MegaFuel approves larger transactions but then refuses to send them. */
+const MAX_FREE_BYTES = 2048;
+
 /** Free gas is optional: if MegaFuel says no or is down, the browser wallet pays as usual. */
 const isFree = (tx: object) => request({ method: 'pm_isSponsorable', params: [tx] })
   .then((r) => (r as { sponsorable?: boolean } | null)?.sponsorable === true, () => false);
@@ -61,12 +64,15 @@ export async function send(me: PrivateKeyAccount, call: { to: Address; data?: He
     client.estimateGas({ account: me.address, ...call }),
   ]);
   const limit = (gas * 12n) / 10n;
-  const free = await isFree({
+  const sponsored = await isFree({
     from: me.address, to: call.to, data: call.data ?? '0x', value: toHex(call.value ?? 0n), gas: toHex(limit),
   });
-  const raw = await me.signTransaction({
-    ...call, chainId: bscTestnet.id, nonce, gasPrice: free ? 0n : gasPrice, gas: limit, type: 'legacy',
+  const sign = (price: bigint) => me.signTransaction({
+    ...call, chainId: bscTestnet.id, nonce, gasPrice: price, gas: limit, type: 'legacy',
   });
+  let raw = await sign(sponsored ? 0n : gasPrice);
+  const free = sponsored && size(raw) <= MAX_FREE_BYTES;
+  if (sponsored && !free) raw = await sign(gasPrice);
   const hash = keccak256(raw);
   try {
     if (free) await request({ method: 'pm_sendRawTransaction', params: [raw] });

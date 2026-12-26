@@ -1,6 +1,6 @@
 import {
   concat, keccak256, slice, encodeFunctionData, hashTypedData, isAddressEqual, parseAbi, parseEventLogs,
-  recoverAddress, zeroAddress, type Address, type Hex, type TransactionReceipt,
+  recoverAddress, size, zeroAddress, encodePacked, hexToBigInt, getAddress, decodeFunctionData, type Address, type Hex, type TransactionReceipt,
 } from 'viem';
 
 export const CHAIN_ID = 97;
@@ -28,7 +28,43 @@ const factoryAbi = parseAbi([
   'event ProxyCreation(address indexed proxy, address singleton)',
 ]);
 
-export type Payment = { safe: Address; to: Address; value: string; nonce: number };
+/** Safe's own contract for sending several payments in one transaction: all of them arrive, or none. */
+export const BATCH: Address = '0x9641d764fc13c8B624c04430C7356C1C7C8102e2';
+/** The longest list MegaFuel still pays gas for with four signatures. */
+export const MAX_PAYEES = 12;
+const batchAbi = parseAbi(['function multiSend(bytes transactions) payable']);
+
+export type Payee = { to: Address; value: string; name?: string };
+/** With `pays`, `to` is the batch contract and `value` is the total. */
+export type Payment = { safe: Address; to: Address; value: string; nonce: number; pays?: Payee[] };
+
+export const paying = (payees: Payee[]): Pick<Payment, 'to' | 'value' | 'pays'> => payees.length === 1
+  ? { to: payees[0].to, value: payees[0].value }
+  : { to: BATCH, value: payees.reduce((n, p) => n + BigInt(p.value), 0n).toString(), pays: payees };
+
+/** What the Safe is asked to do. Only a payroll uses a delegate call, and only to the batch contract. */
+function order(p: Payment) {
+  if (!p.pays) return { to: p.to, value: BigInt(p.value), data: '0x' as Hex, operation: 0 };
+  const packed = concat(p.pays.map((x) => encodePacked(
+    ['uint8', 'address', 'uint256', 'uint256'], [0, x.to, BigInt(x.value), 0n])));
+  return { to: BATCH, value: 0n, data: encodeFunctionData({ abi: batchAbi, args: [packed] }), operation: 1 };
+}
+
+/** Reads the payees back from a batch, or null if it does anything besides paying people. */
+export function readBatch(data: Hex): Payee[] | null {
+  try {
+    const [packed] = decodeFunctionData({ abi: batchAbi, data }).args;
+    const pays: Payee[] = [];
+    for (let i = 0; i < size(packed); i += 85) {
+      const row = slice(packed, i, i + 85, { strict: true });
+      if (hexToBigInt(slice(row, 0, 1)) || hexToBigInt(slice(row, 53))) return null;
+      pays.push({ to: getAddress(slice(row, 1, 21)), value: hexToBigInt(slice(row, 21, 53)).toString() });
+    }
+    return pays.length ? pays : null;
+  } catch {
+    return null;
+  }
+}
 
 const field = (type: string, name: string) => ({ type, name });
 export const safeTypedData = (p: Payment) => ({
@@ -43,7 +79,7 @@ export const safeTypedData = (p: Payment) => ({
   },
   primaryType: 'SafeTx' as const,
   message: {
-    to: p.to, value: BigInt(p.value), data: '0x' as Hex, operation: 0, safeTxGas: 0n, baseGas: 0n,
+    ...order(p), safeTxGas: 0n, baseGas: 0n,
     gasPrice: 0n, gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: BigInt(p.nonce),
   },
 });
@@ -80,12 +116,13 @@ export function createdSafe(receipt: TransactionReceipt): Address {
 
 /** Safe requires signatures in ascending owner order. */
 export function executeCall(p: Payment, sigs: { by: Address; sig: Hex }[]) {
+  const { to, value, data, operation } = order(p);
   const sorted = [...sigs].sort((a, b) => (a.by.toLowerCase() < b.by.toLowerCase() ? -1 : 1));
   return {
     to: p.safe,
     data: encodeFunctionData({
       abi: safeAbi, functionName: 'execTransaction',
-      args: [p.to, BigInt(p.value), '0x', 0, 0n, 0n, 0n, zeroAddress, zeroAddress, concat(sorted.map((s) => s.sig))],
+      args: [to, value, data, operation, 0n, 0n, 0n, zeroAddress, zeroAddress, concat(sorted.map((s) => s.sig))],
     }),
   };
 }

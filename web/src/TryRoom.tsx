@@ -43,7 +43,7 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
     : !r.safe?.balance ? 'fund' : 'slip';
 
   const write = (say: (text: string) => void) =>
-    now.current.propose(signer!.address, now.current.safe!.balance, 'My first private approval', say);
+    now.current.propose([{ to: signer!.address, value: now.current.safe!.balance.toString() }], 'My first private approval', say);
 
   useEffect(() => {
     if (!paid) inviteSigner(secret).catch((e: Error) => setProblem(e.message));

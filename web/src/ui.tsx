@@ -1,5 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AlertCircle, Check, Copy as CopyIcon, Mail, Radio } from 'lucide-react';
+import { formatEther } from 'viem';
+import type { Payee } from './core/safe';
 import { netState, watchNet } from './core/net';
 
 export const useNet = () => useSyncExternalStore(watchNet, netState);
@@ -71,4 +73,11 @@ export function Act({ children, run, onBusy, id, busy = 'Travelling through Nymâ
     {stage && <Transit stage={stage} />}
     {error && <Problem message={error} />}
   </div>;
+}
+
+export function Payees({list}: {list: Payee[]}) {
+  return <ol className="payees" aria-label={`${list.length} people paid`}>{list.map((p) => <li key={p.to}>
+    <span>{p.name && <b>{p.name.slice(0, 24)}</b>}<code>{p.to}</code></span>
+    <span>{formatEther(BigInt(p.value))} BNB</span>
+  </li>)}</ol>;
 }

@@ -20,6 +20,10 @@ A team wallet needs several people to approve each payment. Those approvals usua
 | `mailbox` | An always-on Nym service in Rust. Stores sealed messages and forwards a short list of BNB Chain calls. |
 | `web/cosigner` | The automated second signer behind "Try it now". Runs beside the mailbox. |
 
+## Pay a whole team
+
+A payroll slip pays up to 12 people with one set of signatures. Paste a list from a spreadsheet, check the names and amounts, and sign once. It uses Safe's own `MultiSendCallOnly` contract, so either everyone is paid or no one is. **Verify** reads the list back from BNB Chain.
+
 ## Try it alone
 
 **Try it now** opens a room with our automated second signer. It funds a 2 of 2 Safe and approves one small payment after you sign it. You then send the payment to BSC testnet.

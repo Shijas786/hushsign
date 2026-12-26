@@ -4,7 +4,7 @@ import { ArrowUpRight, Check, Feather, LockKeyhole, Send } from 'lucide-react';
 import { type Slip, type SlipState } from './core/room';
 import { confirmsSlip } from './core/verify';
 import type { RoomModel } from './RoomPage';
-import { Act, Copy, Problem, scan, short, Transit } from './ui';
+import { Act, Copy, Payees, Problem, scan, short, Transit } from './ui';
 import mark from './art/mark.svg';
 
 const explanation = {
@@ -61,15 +61,16 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
   };
   return <article className="paper slip" data-slip data-state={state === 'paid' && !tx ? 'checking' : state}>
     <div className="row slip-heading">
-      <img src={mark} alt="" width="26" height="26" />Payment slip
+      <img src={mark} alt="" width="26" height="26" />{payment.pays ? 'Payroll slip' : 'Payment slip'}
       <span className="eyebrow">Nº {String(payment.nonce).padStart(4,'0')}</span>
     </div>
     <div className="amount">
-      <span className="eyebrow">Pay from Safe</span>
+      <span className="eyebrow">Pay from Safe{payment.pays && ` · ${payment.pays.length} people`}</span>
       <h3>{formatEther(BigInt(payment.value))} <small>BNB</small></h3>
       {tx && <span className="stamp">Paid</span>}
     </div>
-    <div className="particulars"><span>Recipient</span><div className="row"><code>{payment.to}</code><Copy value={payment.to}/></div></div>
+    {payment.pays ? <Payees list={payment.pays} />
+      : <div className="particulars"><span>Recipient</span><div className="row"><code>{payment.to}</code><Copy value={payment.to}/></div></div>}
     {note && <div className="particulars"><span>Private note</span><b><LockKeyhole size={14}/> {note}</b></div>}
     <div className="tear" />
     <div className="row spread">
