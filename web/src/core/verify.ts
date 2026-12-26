@@ -40,3 +40,11 @@ export async function verifyPayment(tx: Hex): Promise<Proof> {
   if (signers.length < Number(threshold)) throw new Error('Not enough signers approved this payment.');
   return { safe, to, value, signers, threshold: Number(threshold), owners: [...owners], block: receipt.blockNumber };
 }
+
+/** A posted transaction ID alone isn't evidence that this slip was executed. */
+export async function confirmsSlip(tx: Hex, safe: Address, hash: Hex) {
+  const receipt = await client.getTransactionReceipt({ hash: tx });
+  return receipt.status === 'success' && parseEventLogs({
+    abi: safeAbi, logs: receipt.logs, eventName: 'ExecutionSuccess',
+  }).some((log) => isAddressEqual(log.address, safe) && log.args.txHash === hash);
+}

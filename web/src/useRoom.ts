@@ -8,6 +8,7 @@ import { createdSafe, createSafeCall, executeCall, paymentHash } from './core/sa
 import { open, randomHex, roomKeys, seal, type RoomKeys } from './core/seal';
 
 const POLL = 5000;
+type Stage = (text: string) => void;
 type Entries = NonNullable<Awaited<ReturnType<typeof unpack>>>[];
 
 export function useRoom(secret: string) {
@@ -16,6 +17,7 @@ export function useRoom(secret: string) {
   const [safe, setSafe] = useState<SafeState>();
   const latest = useRef<Room>(emptyRoom());
   const [loaded, setLoaded] = useState(false);
+  const [chainProblem, setChainProblem] = useState('');
   const [problem, setProblem] = useState('');
   const keys = useRef<Promise<RoomKeys>>(undefined);
   const log = useRef<Entries>([]);
@@ -44,13 +46,24 @@ export function useRoom(secret: string) {
     return turn.current;
   }, [secret]);
 
-  const post = useCallback(async (entry: Entry) => {
+  const post = useCallback(async (entry: Entry, stage?: Stage) => {
     const k = await (keys.current ??= roomKeys(secret));
-    await mailPut(k.id, await seal(k, await pack(account, k.id, entry)));
+    const sealed = await seal(k, await pack(account, k.id, entry));
+    stage?.('Sealed · Travelling through Nym…');
+    await mailPut(k.id, sealed);
+    stage?.('Delivered · Collecting replies…');
     await collect();
   }, [secret, account, collect]);
 
-  const refresh = useCallback(async () => { if (address) setSafe(await readSafe(address)); }, [address]);
+  const refresh = useCallback(async () => {
+    if (!address) return;
+    try {
+      setSafe(await readSafe(address));
+      setChainProblem('');
+    } catch (e) {
+      setChainProblem((e as Error).message);
+    }
+  }, [address]);
 
   useEffect(() => {
     let live = true;
@@ -72,46 +85,49 @@ export function useRoom(secret: string) {
   }, [collect, post, secret]);
 
   const progress = room.slips.reduce((n, s) => n + 1 + s.sent.length, 0);
-  useEffect(() => { refresh().catch((e) => setProblem(e.message)); }, [refresh, progress]);
+  useEffect(() => { void refresh(); }, [refresh, progress]);
 
   return {
-    account, room, safe, address, loaded, problem, refresh,
+    account, room, safe, address, loaded, problem, chainProblem, refresh,
     myBalance: () => client.getBalance({ address: account.address }),
-    join: (name: string) => post({ kind: 'join', name }),
-    openSafe: async (a: Address) => { await readSafe(a); await post({ kind: 'safe', safe: a }); },
-    createSafe: async (threshold: number) => {
+    join: (name: string, stage?: Stage) => post({ kind: 'join', name }, stage),
+    openSafe: async (a: Address, stage?: Stage) => { await readSafe(a); await post({ kind: 'safe', safe: a }, stage); },
+    createSafe: async (threshold: number, stage?: Stage) => {
       await collect();
       const { members, safes, opener } = latest.current;
       if (safes.length) throw new Error('This room already has a Safe.');
       if (opener !== account.address) throw new Error('Only the person who opened this room can create the Safe.');
       const owners = members.map((m) => m.address);
+      stage?.('Creating the Safe through Nym…');
       const receipt = await send(account, createSafeCall(owners, threshold, BigInt(`0x${randomHex(16)}`)));
       const made = createdSafe(receipt);
-      await post({ kind: 'safe', safe: made });
+      await post({ kind: 'safe', safe: made }, stage);
       return made;
     },
-    propose: async (to: Address, value: bigint, note: string) => {
+    propose: async (to: Address, value: bigint, note: string, stage?: Stage) => {
       if (!address) throw new Error('Open a Safe first.');
       // If someone else's slip reached the mailbox first with the same number, take the next one.
       for (let i = 0; i < 5; i++) {
         const [s] = await Promise.all([readSafe(address), collect()]);
         const payment = { safe: address, to, value: value.toString(), nonce: nextNonce(s, latest.current.slips) };
-        await post({ kind: 'propose', note, payment });
+        await post({ kind: 'propose', note, payment }, stage);
         const mine = latest.current.slips.find((x) => x.hash === paymentHash(payment));
         if (mine && slipStatus(mine, s, latest.current.slips).state !== 'replaced') return;
       }
       throw new Error('Others are adding payments right now. Try again.');
     },
-    sign: async (slip: Slip) =>
-      post({ kind: 'sign', hash: slip.hash, sig: await signPayment(account, slip.payment) }),
-    refuse: (slip: Slip) => post({ kind: 'refuse', hash: slip.hash }),
-    pay: async (slip: Slip): Promise<Hex> => {
+    sign: async (slip: Slip, stage?: Stage) =>
+      post({ kind: 'sign', hash: slip.hash, sig: await signPayment(account, slip.payment) }, stage),
+    refuse: (slip: Slip, stage?: Stage) => post({ kind: 'refuse', hash: slip.hash }, stage),
+    pay: async (slip: Slip, stage?: Stage): Promise<Hex> => {
       const s = await readSafe(slip.payment.safe);
       const { state, valid } = slipStatus(slip, s, latest.current.slips);
+      if (state === 'closed') throw new Error('This payment number was already used. Refresh the Safe.');
       if (state !== 'ready') throw new Error('This payment is not ready to send.');
       if (s.balance < BigInt(slip.payment.value)) throw new Error('The Safe does not hold enough test BNB.');
+      stage?.('Sending through Nym · Waiting for BNB Chain…');
       const r = await send(account, executeCall(slip.payment, valid.slice(0, s.threshold)));
-      await post({ kind: 'sent', hash: slip.hash, tx: r.transactionHash });
+      await post({ kind: 'sent', hash: slip.hash, tx: r.transactionHash }, stage);
       await refresh();
       return r.transactionHash;
     },

@@ -42,6 +42,7 @@ test('a signature for a changed amount is ignored', async () => {
     { by: a.address, at: 1, entry: { kind: 'sign', hash: paymentHash(payment), sig } },
   ]);
   expect(room.slips[0].sigs).toHaveLength(0);
+  expect(room.slips[0].invalid).toBe(true);
 });
 
 const propose = (by: typeof a, p: Payment) => ({ by: by.address, at: 1, entry: { kind: 'propose' as const, payment: p, note: '' } });

@@ -15,6 +15,7 @@ type Signed = { by: Address; at: number; entry: Entry };
 
 export type Slip = {
   hash: Hex; payment: Payment; note: string; by: Address; at: number;
+  invalid?: boolean;
   sigs: { by: Address; sig: Hex; at: number }[]; sent: Hex[];
   /** Proposals and refusals of this slip, numbered by their place in the mailbox. */
   moves: { seq: number; by: Address; kind: 'propose' | 'refuse' }[];
@@ -85,8 +86,9 @@ export async function buildRoom(all: Signed[]): Promise<Room> {
     if (!('hash' in e)) continue;
     const slip = room.slips.find((s) => s.hash === e.hash);
     if (!slip) continue;
-    if (e.kind === 'sign' && !has(slip.sigs.map((s) => s.by), by) && (await signedBy(slip.payment, e.sig, by))) {
-      slip.sigs.push({ by, sig: e.sig, at });
+    if (e.kind === 'sign' && !has(slip.sigs.map((s) => s.by), by)) {
+      if (await signedBy(slip.payment, e.sig, by)) slip.sigs.push({ by, sig: e.sig, at });
+      else slip.invalid = true;
     }
     if (e.kind === 'refuse') slip.moves.push({ seq, by, kind: 'refuse' });
     if (e.kind === 'sent' && !slip.sent.includes(e.tx)) slip.sent.push(e.tx);
