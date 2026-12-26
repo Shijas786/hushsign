@@ -31,7 +31,7 @@ function Identity({r, backup}: {r: RoomModel; backup: () => void}) {
   return <section className="wallet">
     <h3><Wallet />Your browser wallet</h3>
     <div className="row"><code id="me">{r.account.address}</code><Copy value={r.account.address} /></div>
-    <p>MegaFuel pays your gas, so this wallet can stay empty. It needs test BNB only when free gas is unavailable. Your key stays in this browser, so keep a backup: clearing site data removes it.</p>
+    <p>Keep test BNB here for private deposits or when MegaFuel is unavailable. Back up your key before clearing browser data.</p>
     <button id="open-backup" className="secondary" onClick={backup}><Download />Back up wallet</button>
     <Act secondary busy="Reading balance through Nym…" run={async () => setBalance(await r.myBalance())}>
       {balance !== undefined ? <><RefreshCw />{formatEther(balance)} test BNB</> : 'Check gas balance'}

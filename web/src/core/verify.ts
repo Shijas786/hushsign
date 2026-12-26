@@ -1,8 +1,8 @@
 import { decodeFunctionData, isAddressEqual, parseEventLogs, recoverAddress, size, slice, type Address, type Hex } from 'viem';
 import { client } from './chain';
-import { BATCH, isRealSafe, isUsdt, readBatch, readTransfer, type Payee, type Payment, paying, paymentHash, safeAbi, USDT } from './safe';
+import { BATCH, isRealSafe, isUsdt, readBatch, readPrivate, readTransfer, type Note, type Payee, type Payment, paying, paymentHash, safeAbi, USDT } from './safe';
 
-export type Proof = { safe: Address; to: Address; value: bigint; pays?: Payee[]; token?: Address; signers: Address[]; threshold: number; owners: Address[]; block: bigint };
+export type Proof = { safe: Address; to: Address; value: bigint; pays?: Payee[]; notes?: Note[]; token?: Address; signers: Address[]; threshold: number; owners: Address[]; block: bigint };
 
 export async function knownSafe(address: Address, blockNumber?: bigint) {
   const [code, slot0] = await Promise.all([
@@ -15,6 +15,8 @@ export async function knownSafe(address: Address, blockNumber?: bigint) {
 /** What a Safe call pays, or null if it does anything else. */
 export function readPayment(to: Address, value: bigint, data: Hex, operation: number): Omit<Payment, 'safe' | 'nonce'> | null {
   if (operation === 1) {
+    const hidden = value === 0n && isAddressEqual(to, BATCH) ? readPrivate(data) : null;
+    if (hidden) return { ...paying(hidden.pays, hidden.token), to: BATCH, value: hidden.pays.reduce((n, p) => n + BigInt(p.value), 0n).toString(), pays: hidden.pays, notes: hidden.notes };
     const batch = value === 0n && isAddressEqual(to, BATCH) ? readBatch(data) : null;
     return batch && { ...paying(batch.pays, batch.token), to: BATCH, pays: batch.pays };
   }

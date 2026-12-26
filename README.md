@@ -1,17 +1,19 @@
 <p align="center"><img src="web/src/art/mark.svg" alt="" width="72"></p>
 <h1 align="center">Hushsign</h1>
-<p align="center">Approve team payments on BNB Chain without showing anyone where the signers are.</p>
+<p align="center">A Safe approves payroll. Each payee gets a private note. The browser talks to BNB Chain through Nym.</p>
 <p align="center"><a href="https://hushsign.vercel.app"><b>Open the app</b></a> · <a href="docs/ROUTING-REPORT.md">Routing report</a> · <a href="https://hushsign.vercel.app/#/verify">Verify a payment</a></p>
 
 [![Hushsign home page: a sealed payment slip and a pen](docs/media/home.webp)](https://hushsign.vercel.app)
 
-A team wallet needs several people to approve each payment. Those approvals usually pass through a server that sees every signer's IP address next to their wallet. In Hushsign, payment requests, signatures and blockchain calls travel as messages over the [Nym](https://nym.com) mixnet.
+A team wallet needs several people to approve each payment. Those approvals usually pass through a server that sees every signer's IP address next to their wallet. In Hushsign, payment requests, signatures, pool records, withdrawals and blockchain calls travel as messages over the [Nym](https://nym.com) mixnet. [Privacy Pools v2](https://github.com/0xbow-io/privacy-pools-v2-monorepo) keeps payee addresses out of the Safe's deposit. **Amounts are public. BSC testnet only.**
 
 ## Check it yourself
 
 | Do this | What you will see | You need |
 |---|---|---|
-| Open [the app](https://hushsign.vercel.app) and choose **Try it now** | A real Safe payment on BSC testnet, signed by you and our automated signer, in about a minute | No wallet, no BNB |
+| [Check a private USDT payroll](https://hushsign.vercel.app/#/verify/0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864) on BNB Chain | Two signatures and two pool deposits, with amounts but no payee addresses | Nothing |
+| Open [Private pay](https://hushsign.vercel.app/#/pay) and check your wallet | One-time setup or unspent notes for this wallet | Back up the browser wallet before accepting money |
+| Open [the app](https://hushsign.vercel.app) and choose **Try it now** | A public Safe payment on BSC testnet, signed by you and our automated signer | No wallet, no BNB while sponsorship is available |
 | Open [this payroll](https://hushsign.vercel.app/#/verify/0xcc80bb9087da302514772086ba5f586bb6eed654ca53a527f39b798891e92069) and choose **Check on BNB Chain** | 12 people paid in one transaction, and the two signers who approved it | Nothing |
 | Open [Routing report](https://hushsign.vercel.app/#/routing) and choose **Try to skip Nym** | Your own browser blocking the direct call | Nothing |
 | Read [the published routing report](docs/ROUTING-REPORT.md) | Every host contacted, both IP addresses, and speed with and without Nym | Nothing |
@@ -30,24 +32,44 @@ flowchart LR
   B[Another signer] -- sealed messages --> N
   N --> M[Hushsign service<br/>mailbox and relay]
   M --> C[BNB Chain<br/>Safe 1.4.1]
-  M --> F[MegaFuel<br/>pays the gas]
+  M --> F[MegaFuel<br/>eligible calls]
+  M --> P[Pool index, approval service and relayer]
+  C -->|Approved deposits| V[Privacy Pools v2]
+  P -->|Approval roots and withdrawals| V
+  W[Payee browser] -->|Pool reads and proof| N
 ```
 
-Calls take about 1.2 seconds through Nym and 0.1 directly ([measurements](docs/ROUTING-REPORT.md#4-speed-with-and-without-nym)). If Nym drops, sending stops. It never switches to a direct connection.
+Small requests took about 1.2 seconds through Nym and 0.1 directly in [one run](docs/ROUTING-REPORT.md#4-speed-with-and-without-nym). Syncing pool history, proving, gateway changes and chain confirmation take longer. If Nym drops, sending stops. It never switches to a direct connection.
 
 ## Parts
 
 | Folder | What it does |
 |---|---|
-| `web` | The app. Holds the keys, encrypts, signs, and talks only to Nym. |
+| `web` | Holds keys, encrypts, signs, finds notes and makes proofs locally. |
 | `mailbox` | An always-on Nym service in Rust. Stores sealed messages and forwards a short list of BNB Chain calls. |
-| `web/cosigner` | The automated second signer behind "Try it now". Runs beside the mailbox. |
+| `web/cosigner` | Two separate workers: the automated signer for "Try it now", and the pool index, approval service and withdrawal relayer. |
 
 ## Pay a whole team
 
-A payroll slip pays up to 12 people in BNB or USDT with one set of signatures. Paste a list from a spreadsheet, check the names and amounts, and sign once. It uses Safe's own `MultiSendCallOnly` contract, so either everyone is paid or no one is. **Verify** reads the list back from BNB Chain.
+**Private** is the default for a new payment in a team room. Choose BNB or USDT and one person or up to five people. Safe's `MultiSendCallOnly` makes the deposits atomic.
 
-Free gas covers 12 people in BNB or 6 in USDT. For a longer USDT list, the signer who sends it may need a little test BNB.
+1. **Payee:** Turn on [Private pay](https://hushsign.vercel.app/#/pay) once. This publishes keys on chain. Give the team your address and keep your wallet backup.
+2. **Team:** Fund the Safe and enter each address and amount. Each signer rebuilds the note commitments and checks the Safe transaction before signing. A USDT batch approves only the payroll total. The signer sending the batch pays gas unless MegaFuel covers it.
+3. **Payee:** Check Private pay again after approval. The Safe has finished spending; each person now owns their own note. Choose a fresh destination, review the fee and net amount and withdraw. No further team signatures or BNB balance are needed for this withdrawal.
+
+The relayer pays gas up front and takes **0.1% plus estimated gas** from the note, in the same asset. The gas component is a fixed budget of 1,000,000 gas units at the quoted gas price (minimum 0.1 gwei), not a reimbursement of the exact receipt cost. USDT uses a fixed testnet rate of 13 USDT per BNB. The proof binds the payout and fee. If the current quote differs or less than 10% would remain, the relay refuses it rather than changing the payout.
+
+**Emergency exit** bypasses approval and the relayer, returns the note publicly to the payee wallet and costs that wallet test BNB. The page still needs Nym and our pool index.
+
+**Public** sends directly to up to 12 addresses with one set of signatures. Paste a list from a spreadsheet and sign once. MegaFuel can cover up to 12 people in BNB or 6 in USDT. If it declines, the signer sending the payment needs test BNB. **Verify** shows public recipients or private deposit amounts, never a guessed recipient.
+
+### Testnet receipts
+
+| Run | Safe deposits | Relayed withdrawal | Second payee's public exit |
+|---|---|---|---|
+| Browser over Nym | [BNB payroll](https://testnet.bscscan.com/tx/0x51ab6c2268fd653a2d5fc0eae9f13d6cee069d1ea0bfdcf24971402609e316d0) | [0.00015 less 0.00010015 = 0.00004985 BNB](https://testnet.bscscan.com/tx/0xc44e7d9876e940c6b3234760ad4a2e99d80ca9d78c7962ecaa4be443a6d686dd) | Not part of this run |
+| Direct integration test | [USDT payroll](https://testnet.bscscan.com/tx/0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864) | [0.003 less 0.001303 = 0.001697 USDT](https://testnet.bscscan.com/tx/0x384e790b44c3fa91e72d65c4f347afd9924645df7da9344383f38af0a4dd3f90) | [USDT exit](https://testnet.bscscan.com/tx/0xbcbd9059d955e5d76adb6e5f173ae5f27cc82d4dcd6906aab83943a528e87aa6) |
+| Direct integration test | [BNB payroll](https://testnet.bscscan.com/tx/0xacff52c40f2194635969cce982b87b3af6e2222746c25130346a3d7c821b4033) | [0.0003 less 0.0001003 = 0.0001997 BNB](https://testnet.bscscan.com/tx/0xe7ddcfb7d70674559d8e6fb9162c598271cecdc44b6debed688582c02daf86be) | [BNB exit](https://testnet.bscscan.com/tx/0xe78d6c42e46a9bf3f06189f773a1c915f88eb6bb1d18796c0079613b6ab5bf2d) |
 
 ![A payroll slip signed by Ana and Ben and stamped Paid](docs/media/payroll.webp)
 
@@ -74,7 +96,7 @@ To do this, the page gives our signer that room's key, so our service can read t
 | BNB Chain | No | Yes | No |
 | Others in the room | No | Yes | Yes |
 
-The website's host and Nym's network directory see your IP when the page loads and connects. Payments are public on BNB Chain: the Safe, the amounts, the recipients and the wallets that approved them. The app's [What we protect](https://hushsign.vercel.app/#/protect) page lists the limits too.
+The website host sees requests for the page and public proving files; Nym's directory and entry gateway see your IP during connection. The service can see addresses queried for setup, amounts, timing and withdrawal requests. Room members know the intended payees. The Safe, its balance, owners, signers and each deposit amount are public. Public payments show recipients too. Withdrawals show their destination, amount, relayer and time. **This testnet pool is small:** matching deposits to withdrawals by time and amount may be easy. See [What we protect](https://hushsign.vercel.app/#/protect).
 
 ## Built with BNB Chain
 
@@ -82,7 +104,10 @@ The website's host and Nym's network directory see your IP when the page loads a
 |---|---|
 | BSC testnet | Holds every Safe and payment |
 | [Safe 1.4.1](https://github.com/safe-global/safe-smart-account) | The team wallet, and `MultiSendCallOnly` for payroll. We wrote no contract that holds money |
-| [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain/developers/paymaster/overview/) | Pays the gas, so a signer's wallet can stay empty |
+| [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain/developers/paymaster/overview/) | Sponsors eligible Safe creation, payments and private account setup |
+| [Privacy Pools contracts](web/src/core/pool.ts) | Our deployment of 0xbow's contracts on chain 97, from block 150808086, not an official BSC deployment |
+
+We index finalized events and approve all recognized test deposits. The browser checks the approval list against the on-chain root. This is not compliance screening. We can delay or refuse approval or relay service; the operator does not hold payees' spending keys.
 
 ## Limits
 
@@ -93,16 +118,19 @@ The website's host and Nym's network directory see your IP when the page loads a
 ## Run it
 
 ```sh
-cd mailbox && cargo run --release        # prints the mailbox address
-cd web && npm install
+(cd mailbox && cargo run --release)      # prints the mailbox address
+# In another terminal, from the repo root:
+cd web && npm ci
 echo "VITE_MAILBOX=<that address>" > .env.local
 npm run dev
 ```
 
-To pay gas for signers with [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain/developers/paymaster/overview/), create a private policy on BSC testnet that allows only `createProxyWithNonce` and `execTransaction`, then give the mailbox `MEGAFUEL_KEY` and `MEGAFUEL_POLICY`. Without them, the browser wallet pays.
+To pay gas for signers with [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain/developers/paymaster/overview/), restrict a private BSC testnet policy to Safe creation and execution, plus the keystore registration and viewing-key calls for setup. Give the mailbox `MEGAFUEL_KEY` and `MEGAFUEL_POLICY`. Without them, the browser wallet pays.
 
 For **Try it now**, also run `npm run cosigner` in `web`, then start `node dist-cosigner/cosigner.mjs` (Node 22). Give it and the mailbox the same `DATA_DIR` and a funded BSC testnet key in `COSIGNER_KEY`. The included `Dockerfile` runs both.
 
-Tests: `cargo test` in `mailbox`, `npm test` in `web`. They run two signers from an empty room to a paid payroll, and check that nothing goes direct when Nym fails and that the signer pays when free gas fails. `npm run report` in `web` measures the routes again.
+For private payments, point `VITE_MAILBOX` at a running pool-enabled mailbox. To host your own, use your own deployment and addresses in `web/src/core/pool.ts`. The `POOL_KEY` must be funded and authorized to update that registry; keep it stable because it also derives the approval reading key. Set it on the mailbox and run `node dist-cosigner/pool.mjs` after `npm run cosigner`, sharing the same absolute `DATA_DIR` (Node 22.18+). Use one worker per key and a persistent volume. The Docker image starts the configured workers.
 
-[MIT license](LICENSE)
+Tests: `cargo test --release --locked` in `mailbox`, `npm test` in `web`. The [opt-in live test](web/test/private.live.test.ts) spends test funds and talks directly to an RPC and the worker database; it checks both Safe signatures, withdrawal fees, balances and emergency exit, not routing. `npm run report` measures the routes separately.
+
+Hushsign source: [MIT](LICENSE). The combined web distribution includes [snarkjs](https://github.com/iden3/snarkjs/tree/v0.7.5) and [Privacy Pools circuit artifacts](https://github.com/0xbow-io/privacy-pools-v2-monorepo/tree/c06c4b984da848cf517ee4a3e9b933d3188c06e0/packages/circuits) under [GPLv3](web/public/pool/COPYING). The browser verifies each artifact against the SDK's pinned SHA-256 manifest.

@@ -1,3 +1,4 @@
+import type { Hex } from 'viem';
 import { randomHex } from './seal';
 
 export type Call = { at: number; what: string; to: string; route: 'nym' | 'direct'; why: string; ms?: number; ok?: boolean; blocked?: boolean };
@@ -45,7 +46,7 @@ const within = <T,>(p: Promise<T>, ms: number, msg: string) => {
 };
 
 export type RpcResult = { result?: unknown; error?: { code: number; message: string } };
-type Reply = { req: string; error?: string; items?: { seq: number; id: string; data: string }[]; more?: boolean; results?: RpcResult[]; ip?: string };
+type Reply = { req: string; error?: string; items?: { seq: number; id: string; data: string }[]; more?: boolean; results?: RpcResult[]; ip?: string; state?: string; tx?: Hex | null };
 type Mail = { send: (o: object) => Promise<void>; address: string; stop: () => void };
 const waiting = new Map<string, (r: Reply) => void>();
 
@@ -150,7 +151,21 @@ export async function askChain(what: string, calls: { method: string; params: un
   return r.results;
 }
 
-export const exitIp = async () => (await ask('Ask which IP BNB Chain sees', { op: 'exit' })).ip!;
+/** The pool's public records, the same pages for everyone. */
+export const poolGet = (after: number) => ask('Read the private pool', { op: 'pool', after });
+export const poolRelay = (id: string, data: string) => ask('Send a private withdrawal', { op: 'relay', id, data });
+
+/** Proving files are part of this website, like its code. They say nothing about a payment. */
+export const siteFile = (path: string) => logged(
+  { what: 'Load a proving file', to: location.host, route: 'direct', why: 'It is a public file of this website, the same for everyone.' },
+  async () => {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error('A proving file did not load. Check your connection and try again.');
+    return new Uint8Array(await r.arrayBuffer());
+  },
+);
+
+export const exitIp = async () => (await ask('Check the relay’s outbound IP', { op: 'exit' })).ip!;
 
 /** The page host already sees this address when the page loads. */
 export const homeIp = () => logged(

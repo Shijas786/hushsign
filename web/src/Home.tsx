@@ -129,7 +129,7 @@ export function Home() {
       <div className="pitch">
         <Chain />
         <h1>Sign together.<br /><em>Stay private.</em></h1>
-        <p>Approve payments from a shared Safe on BNB Chain. Nym hides each signer’s IP address, while approving wallets stay public.</p>
+        <p>Approve payroll together from a Safe on BNB Chain. Nym protects signers’ IP addresses. Private pay keeps payees off the Safe’s public slip.</p>
         <div className="row starts">
           <button id="try" onClick={() => open(true)}>Try it now <ArrowRight /></button>
           <button id="new-room" className="secondary" onClick={() => open()}>Open a signing room</button>
@@ -157,7 +157,8 @@ export function Home() {
     <section className="band privacy">
       <div><h2>Who sees what?</h2><a href="#/protect">What we protect <ArrowUpRight size={17} /></a></div>
       <div>
-        <p><b>BNB Chain</b> shows the wallets that approved the payment, the amount and recipient. Nym hides signers’ IP addresses from the chain, not wallet activity.</p>
+        <p><b>BNB Chain</b> shows the Safe, approving wallets and amounts. Public payments also show recipients.</p>
+        <p><b><a href="#/pay">Private pay</a></b> gives each person a note in a shared pool. The withdrawal address and amount are public, so timing and amounts can still give someone away.</p>
         <p><b>The mailbox</b> sees message times and sizes, not contents. The service also forwards blockchain requests, which include public wallet data.</p>
         <p><b>Anyone with the link</b> can read requests and notes. The link alone can’t authorize payments. Only Safe owners can sign.</p>
         <p><b>The site host, Nym directory and entry gateway</b> can see your IP. If Nym drops, messages and chain requests stop rather than going direct.</p>

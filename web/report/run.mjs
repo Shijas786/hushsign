@@ -1,5 +1,5 @@
 // Writes docs/ROUTING-REPORT.md from one real run. Needs Chrome (or its path in CHROME), and VITE_MAILBOX in .env.local.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
@@ -56,7 +56,10 @@ const purpose = (h) => h === new URL(SITE).host ? 'Loads the page, and tells you
   : h === 'validator.nymtech.net' ? 'Nym’s public directory of gateways' : 'Nym entry gateway. Carries encrypted packets';
 
 writeFileSync('../docs/routing-report.json', `${JSON.stringify({ date, site: SITE, hosts: normal, you: hide(you), chain, bypass, samples }, null, 2)}\n`);
-writeFileSync('../docs/ROUTING-REPORT.md', `# Routing report
+const report = '../docs/ROUTING-REPORT.md';
+const privateRun = readFileSync(report, 'utf8').split('## 5. Private payroll over Nym')[1];
+if (!privateRun) throw new Error('Missing private payroll evidence.');
+writeFileSync(report, `# Routing report
 
 Written by \`npm run report\` on ${date}. Raw data: [routing-report.json](routing-report.json).
 
@@ -70,14 +73,14 @@ ${Object.entries(normal).map(([h, n]) => `| \`${h}\` | ${n} | ${purpose(h)} |`).
 
 These three kinds of host see your IP. No BNB Chain node is in the list: those calls travel inside the Nym packets to the Hushsign service, which passes them on.
 
-## 2. Which IP address BNB Chain sees
+## 2. Comparing browser and service egress
 
 | | Address |
 |---|---|
 | This browser | \`${hide(you)}\` |
-| Seen by BNB Chain nodes | \`${chain}\` (the Hushsign service) |
+| Service egress, measured via ipify | \`${chain}\` |
 
-The service receives calls from a Nym address, so it does not learn the browser's IP.
+The service receives calls from a Nym address. This compares the site host's view of the browser to an outbound IP check from the service; it is not an RPC provider's access log.
 
 ## 3. Trying to skip Nym
 
@@ -93,10 +96,5 @@ ${flows.map((f) => `| ${f} | ${stats(f, 'nym').join(' | ')} | ${stats(f, 'direct
 
 A sealed message has no direct route to compare: the mailbox can only be reached through Nym.
 
-## Limits
-
-- WebSocket gateways are chosen by Nym, so the policy allows any \`wss:\` host. The list in part 1 shows which ones were used.
-- The Hushsign service sees the wallet addresses inside blockchain calls, but not whose IP they came from.
-- Nym does not hide what is public on BNB Chain: the Safe, its signers, the amounts and the people paid.
-`);
+## 5. Private payroll over Nym${privateRun}`);
 console.log(log.length, 'log lines.', bypass);

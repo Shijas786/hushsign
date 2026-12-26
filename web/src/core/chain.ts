@@ -3,6 +3,7 @@ import { bscTestnet } from 'viem/chains';
 import type { PrivateKeyAccount } from 'viem/accounts';
 import { askChain, type RpcResult } from './net';
 import { safeAbi, USDT } from './safe';
+import { relayGasPrice } from './pool';
 import type { SafeState } from './room';
 
 const NAMES: Record<string, string> = {
@@ -25,7 +26,7 @@ function flush() {
   }
 }
 
-async function request({ method, params }: { method: string; params?: unknown[] }) {
+export async function request({ method, params }: { method: string; params?: unknown[] }) {
   const r = await new Promise<RpcResult>((done, fail) => {
     if (!queue.length) setTimeout(flush, 5);
     queue.push({ method, params: params ?? [], done, fail });
@@ -58,22 +59,23 @@ const isFree = (tx: object) => request({ method: 'pm_isSponsorable', params: [tx
   .then((r) => (r as { sponsorable?: boolean } | null)?.sponsorable === true, () => false);
 
 /** Signs in the page, so only the finished transaction leaves the browser. */
-export async function send(me: PrivateKeyAccount, call: { to: Address; data?: Hex; value?: bigint }): Promise<TransactionReceipt> {
+export async function send(me: PrivateKeyAccount, call: { to: Address; data?: Hex; value?: bigint }, allowSponsor = true): Promise<TransactionReceipt> {
   const [nonce, gasPrice, gas] = await Promise.all([
     client.getTransactionCount({ address: me.address, blockTag: 'pending' }),
     client.getGasPrice(),
     client.estimateGas({ account: me.address, ...call }),
   ]);
   const limit = (gas * 12n) / 10n;
-  const sponsored = await isFree({
+  const sponsored = allowSponsor && await isFree({
     from: me.address, to: call.to, data: call.data ?? '0x', value: toHex(call.value ?? 0n), gas: toHex(limit),
   });
   const sign = (price: bigint) => me.signTransaction({
     ...call, chainId: bscTestnet.id, nonce, gasPrice: price, gas: limit, type: 'legacy',
   });
-  let raw = await sign(sponsored ? 0n : gasPrice);
+  const paidPrice = relayGasPrice(gasPrice);
+  let raw = await sign(sponsored ? 0n : paidPrice);
   const free = sponsored && size(raw) <= MAX_FREE_BYTES;
-  if (sponsored && !free) raw = await sign(gasPrice);
+  if (sponsored && !free) raw = await sign(paidPrice);
   const hash = keccak256(raw);
   try {
     if (free) await request({ method: 'pm_sendRawTransaction', params: [raw] });

@@ -14,14 +14,14 @@ One visit to [the live site](https://hushsign.vercel.app) that verified a paymen
 
 These three kinds of host see your IP. No BNB Chain node is in the list: those calls travel inside the Nym packets to the Hushsign service, which passes them on.
 
-## 2. Which IP address BNB Chain sees
+## 2. Comparing browser and service egress
 
 | | Address |
 |---|---|
 | This browser | `140.232.64.x` |
-| Seen by BNB Chain nodes | `152.55.181.69` (the Hushsign service) |
+| Service egress, measured via ipify | `152.55.181.69` |
 
-The service receives calls from a Nym address, so it does not learn the browser's IP.
+The service receives calls from a Nym address. This compares the site host's view of the browser to an outbound IP check from the service; it is not an RPC provider's access log.
 
 ## 3. Trying to skip Nym
 
@@ -40,8 +40,17 @@ The page tried to call a BNB Chain node directly. Result: **Browser blocked the 
 
 A sealed message has no direct route to compare: the mailbox can only be reached through Nym.
 
+## 5. Private payroll over Nym
+
+In a separate browser run against a local build and the real mixnet, two signers [paid two BNB notes](https://testnet.bscscan.com/tx/0x51ab6c2268fd653a2d5fc0eae9f13d6cee069d1ea0bfdcf24971402609e316d0). A payee [withdrew](https://testnet.bscscan.com/tx/0xc44e7d9876e940c6b3234760ad4a2e99d80ca9d78c7962ecaa4be443a6d686dd) 0.00004985 BNB after a 0.00010015 BNB fee. The run took 340 seconds including setup, signing, proving and confirmation, not one round trip. Gateway selection, retries, history size and device speed vary.
+
+The browser recorded `localhost:4199`, `validator.nymtech.net` and WebSocket gateways on port 9001: `exit-node.finland-5.nym.cat`, `gw-hu-02.nym.aethergate.org`, `nym-exit.ro-3.lunardao.net`, `silentrelay18.testnet25.capetown` and `node-20.privacymeow.fyi`. No BSC RPC, external approval API or withdrawal server appeared. Transaction receipts establish settlement, not routing.
+
+To inspect a new run, open **Private pay**, check for notes, then open **Routing report** in the same tab. **Read the private pool** fetches common pages of finalized events, approval leaves and a public key over Nym. The browser filters locally and compares the reconstructed root to the registry over Nym. **Send a private withdrawal** carries the proof and polls the same job through Nym. The service, not the browser, talks directly to RPC nodes and MegaFuel. There is no direct retry path.
+
 ## Limits
 
 - WebSocket gateways are chosen by Nym, so the policy allows any `wss:` host. The list in part 1 shows which ones were used.
 - The Hushsign service sees the wallet addresses inside blockchain calls, but not whose IP they came from.
-- Nym does not hide what is public on BNB Chain: the Safe, its signers, the amounts and the people paid.
+- The website, public proving files, optional same-site IP lookup and Nym bootstrap are direct. File names and timing can suggest an action. Outbound links open outside Hushsign.
+- Safe owners, signatures and amounts are public. Private deposits omit payees, but withdrawal addresses, amounts and times can be correlated. Emergency exit identifies the payee. This is a small testnet pool.

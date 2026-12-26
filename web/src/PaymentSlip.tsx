@@ -44,6 +44,20 @@ function useReceipt(slip: Slip, paid: boolean) {
   return {tx: paid ? tx : undefined, problem, retry: () => setRetry(retry + 1)};
 }
 
+/** Rebuilds each private note from the slip. Signing checks it again. */
+function NoteCheck({slip}: {slip: Slip}) {
+  const [ok, setOk] = useState<boolean>();
+  const [problem, setProblem] = useState(false);
+  useEffect(() => {
+    let live = true;
+    import('./core/private').then((m) => m.notesMatch(slip.payment)).then((v) => { if (live) setOk(v); }, () => { if (live) setProblem(true); });
+    return () => { live = false; };
+  }, [slip.hash]);
+  if (ok === false) return <Problem message="A private note doesn’t match the person or amount on this slip. Refuse it." />;
+  return <p className="hint" data-notes={ok ? 'match' : 'checking'}><LockKeyhole />{ok ? 'Checked here: each private note matches the person and amount above. BNB Chain sees the amounts, not the people.'
+    : problem ? 'The private notes could not be checked. Reload before signing.' : 'Checking the private notes…'}</p>;
+}
+
 type Props = { r: RoomModel; slip: Slip; state: SlipState; refused: Address[]; valid: Slip['sigs']; first: boolean };
 
 export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
@@ -62,16 +76,17 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
   };
   return <article className="paper slip" data-slip data-state={state === 'paid' && !tx ? 'checking' : state}>
     <div className="row slip-heading">
-      <img src={mark} alt="" width="26" height="26" />{payment.pays ? 'Payroll slip' : 'Payment slip'}
+      <img src={mark} alt="" width="26" height="26" />{payment.notes ? 'Private slip' : payment.pays ? 'Payroll slip' : 'Payment slip'}
       <span className="eyebrow">Nº {String(payment.nonce).padStart(4,'0')}</span>
     </div>
     <div className="amount">
-      <span className="eyebrow">Pay from Safe{payment.pays && ` · ${payment.pays.length} people`}</span>
+      <span className="eyebrow">Pay from Safe{payment.pays && ` · ${payment.pays.length} ${payment.pays.length === 1 ? 'person' : 'people'}`}</span>
       <h3>{formatEther(BigInt(payment.value))} <small>{unit(payment)}</small></h3>
       {tx && <span className="stamp">Paid</span>}
     </div>
     {payment.pays ? <Payees payment={payment} />
       : <div className="particulars"><span>Recipient</span><div className="row"><code>{payment.to}</code><Copy value={payment.to}/></div></div>}
+    {payment.notes && <NoteCheck slip={slip} />}
     {note && <div className="particulars"><span>Private note</span><b><LockKeyhole size={14}/> {note}</b></div>}
     <div className="tear" />
     <div className="row spread">
@@ -97,7 +112,7 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
         {state === 'waiting' && signed && <p className="hint"><Check />You signed. Waiting for the other signers.</p>}
         {state === 'ready' && <>
           <Act id="pay" busy="Checking the Safe…" run={(stage) => r.pay(slip, stage)}><Send />Send payment</Act>
-          <p className="hint">{free ? 'MegaFuel pays the gas.' : 'This list may be too long for free gas. If so, the browser wallet that sends it pays, and needs a little test BNB.'}</p>
+          <p className="hint">{payment.notes ? 'Keep test BNB in your browser wallet. It pays for deposits too large for MegaFuel.' : free ? 'MegaFuel pays the gas.' : 'This list may be too long for free gas. If so, the browser wallet that sends it pays, and needs a little test BNB.'}</p>
         </>}
         {state === 'paid' && (tx ? <>
           <a data-tx target="_blank" rel="noreferrer" href={scan('tx', tx)}>View on BscScan <ArrowUpRight size={16}/></a>

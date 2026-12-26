@@ -15,7 +15,7 @@ RUN npm run cosigner
 FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=mailbox /app/target/release/hushsign-mailbox /usr/local/bin/
-COPY --from=cosigner /app/dist-cosigner/cosigner.mjs /app/cosigner.mjs
+COPY --from=cosigner /app/dist-cosigner/cosigner.mjs /app/dist-cosigner/pool.mjs /app/
 COPY mailbox/start.sh /app/start.sh
 ENV DATA_DIR=/data
 CMD ["sh", "/app/start.sh"]
