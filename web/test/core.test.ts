@@ -94,24 +94,31 @@ test('the opener keeps the room even if someone else joins first', async () => {
   expect(room.safes).toEqual([mine]);
 });
 
-test('a paid stamp requires the exact payment hash in a success event from this Safe', async () => {
+test('a paid stamp requires an exact success event from a genuine Safe at the payment block', async () => {
   const { encodeAbiParameters, encodeEventTopics } = await import('viem');
   const { client } = await import('../src/core/chain');
-  const { safeAbi } = await import('../src/core/safe');
+  const safeModule = await import('../src/core/safe');
   const { confirmsSlip } = await import('../src/core/verify');
   const hash = paymentHash(payment);
   const tx = paymentHash({ ...payment, nonce: 2 });
-  const receipt = vi.spyOn(client, 'getTransactionReceipt').mockResolvedValue({
+  const code = vi.spyOn(client, 'getCode').mockResolvedValue('0x1234');
+  const storage = vi.spyOn(client, 'getStorageAt').mockResolvedValue('0x');
+  vi.spyOn(client, 'getTransactionReceipt').mockResolvedValue({
+    blockNumber: 42n,
     status: 'success',
     logs: [{
       address: payment.safe,
-      topics: encodeEventTopics({ abi: safeAbi, eventName: 'ExecutionSuccess', args: { txHash: hash } }),
+      topics: encodeEventTopics({ abi: safeModule.safeAbi, eventName: 'ExecutionSuccess', args: { txHash: hash } }),
       data: encodeAbiParameters([{type:'uint256'}], [0n]),
     }],
   } as never);
   try {
+    expect(await confirmsSlip(tx, payment.safe, hash)).toBe(false);
+    expect(code).toHaveBeenCalledWith({address: payment.safe, blockNumber: 42n});
+    expect(storage).toHaveBeenCalledWith({address: payment.safe, blockNumber: 42n, slot: '0x0'});
+    vi.spyOn(safeModule, 'isRealSafe').mockReturnValue(true);
     expect(await confirmsSlip(tx, payment.safe, hash)).toBe(true);
     expect(await confirmsSlip(tx, stranger.address, hash)).toBe(false);
     expect(await confirmsSlip(tx, payment.safe, paymentHash({...payment, nonce: 3}))).toBe(false);
-  } finally { receipt.mockRestore(); }
+  } finally { vi.restoreAllMocks(); }
 });

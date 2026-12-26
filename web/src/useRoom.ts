@@ -6,6 +6,7 @@ import { mailGet, mailPut } from './core/net';
 import { buildRoom, emptyRoom, nextNonce, pack, signPayment, slipStatus, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
 import { createdSafe, createSafeCall, executeCall, paymentHash } from './core/safe';
 import { open, randomHex, roomKeys, seal, type RoomKeys } from './core/seal';
+import { knownSafe } from './core/verify';
 
 const POLL = 5000;
 type Stage = (text: string) => void;
@@ -91,7 +92,11 @@ export function useRoom(secret: string) {
     account, room, safe, address, loaded, problem, chainProblem, refresh,
     myBalance: () => client.getBalance({ address: account.address }),
     join: (name: string, stage?: Stage) => post({ kind: 'join', name }, stage),
-    openSafe: async (a: Address, stage?: Stage) => { await readSafe(a); await post({ kind: 'safe', safe: a }, stage); },
+    openSafe: async (a: Address, stage?: Stage) => {
+      if (!await knownSafe(a)) throw new Error('Only Safe 1.4.1 wallets on BSC testnet can be opened here.');
+      await readSafe(a);
+      await post({ kind: 'safe', safe: a }, stage);
+    },
     createSafe: async (threshold: number, stage?: Stage) => {
       await collect();
       const { members, safes, opener } = latest.current;

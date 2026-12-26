@@ -90,7 +90,7 @@ function Setup({r}: {r: RoomModel}) {
       <button disabled={busy} aria-pressed={opening} onClick={() => setOpening(true)}>Open existing</button>
     </div>
     {opening ? <>
-      <p>Use a Safe on BSC testnet. Only existing owners with their keys in this browser can approve payments.</p>
+      <p>Use a Safe 1.4.1 wallet on BSC testnet. Only existing owners with their keys in this browser can approve payments.</p>
       <label>Safe address<input disabled={busy} id="existing" placeholder="0x…" value={existing} onChange={(e) => setExisting(e.target.value.trim())} /></label>
       <Act id="open" onBusy={setBusy} busy="Reading Safe through Nym…" run={(stage) => {
         if (!isAddress(existing)) throw new Error('Enter a complete Safe address.');

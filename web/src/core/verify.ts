@@ -4,6 +4,14 @@ import { isRealSafe, paymentHash, safeAbi } from './safe';
 
 export type Proof = { safe: Address; to: Address; value: bigint; signers: Address[]; threshold: number; owners: Address[]; block: bigint };
 
+export async function knownSafe(address: Address, blockNumber?: bigint) {
+  const [code, slot0] = await Promise.all([
+    client.getCode({ address, blockNumber }),
+    client.getStorageAt({ address, slot: '0x0', blockNumber }),
+  ]);
+  return isRealSafe(code, slot0);
+}
+
 /** Rebuilds the signed payment from chain data and recovers who signed it. Trusts nothing from the app. */
 export async function verifyPayment(tx: Hex): Promise<Proof> {
   const [t, receipt] = await Promise.all([client.getTransaction({ hash: tx }), client.getTransactionReceipt({ hash: tx })]);
@@ -15,8 +23,7 @@ export async function verifyPayment(tx: Hex): Promise<Proof> {
   const [to, value, data, operation, , , , , , sigs] = call.args;
   if (data !== '0x' || operation !== 0) throw new Error('That Safe transaction is not a plain payment.');
   const safe = t.to;
-  const [code, slot0] = await Promise.all([client.getCode({ address: safe }), client.getStorageAt({ address: safe, slot: '0x0' })]);
-  if (!isRealSafe(code, slot0)) throw new Error('The sender is not a Safe 1.4.1 wallet, so this payment cannot be checked.');
+  if (!await knownSafe(safe, receipt.blockNumber)) throw new Error('The sender is not a Safe 1.4.1 wallet, so this payment cannot be checked.');
   const done = parseEventLogs({ abi: safeAbi, logs: receipt.logs, eventName: 'ExecutionSuccess' })
     .find((l) => isAddressEqual(l.address, safe));
   if (!done) throw new Error('The Safe did not confirm this payment.');
@@ -46,5 +53,6 @@ export async function confirmsSlip(tx: Hex, safe: Address, hash: Hex) {
   const receipt = await client.getTransactionReceipt({ hash: tx });
   return receipt.status === 'success' && parseEventLogs({
     abi: safeAbi, logs: receipt.logs, eventName: 'ExecutionSuccess',
-  }).some((log) => isAddressEqual(log.address, safe) && log.args.txHash === hash);
+  }).some((log) => isAddressEqual(log.address, safe) && log.args.txHash === hash)
+    && knownSafe(safe, receipt.blockNumber);
 }
