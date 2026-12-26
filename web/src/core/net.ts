@@ -1,4 +1,3 @@
-import { createNymMixnetClient } from '@nymproject/sdk-full-fat';
 import { randomHex } from './seal';
 
 export type Call = { at: number; what: string; to: string; route: 'nym' | 'direct'; why: string; ms?: number; ok?: boolean; blocked?: boolean };
@@ -52,6 +51,7 @@ const waiting = new Map<string, (r: Reply) => void>();
 
 /** The SDK starts a worker but offers no way to end it, so keep a handle on the one it creates. */
 async function startNym() {
+  const { createNymMixnetClient } = await import('@nymproject/sdk-full-fat');
   const Native = globalThis.Worker;
   let worker: Worker | undefined;
   globalThis.Worker = class extends Native {

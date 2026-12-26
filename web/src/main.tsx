@@ -1,10 +1,13 @@
-import { StrictMode, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { StrictMode, useState, useSyncExternalStore, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { formatEther, isAddress, parseEther, type Address, type Hex } from 'viem';
-import { me, saveRoom, savedRooms } from './core/local';
+import { me } from './core/local';
 import { exitIp, homeIp, netState, tryBypass, watchNet } from './core/net';
 import { slipStatus } from './core/room';
-import { newSecret } from './core/seal';
+import { Home } from './Home';
+import { Act, scan, short, useNet } from './ui';
+import mark from './art/mark.svg';
+import './base.css';
 import { verifyPayment, type Proof } from './core/verify';
 import { useRoom } from './useRoom';
 
@@ -12,39 +15,6 @@ const useHash = () => useSyncExternalStore(
   (f) => { addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); },
   () => location.hash.slice(1) || '/',
 );
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
-const scan = (kind: 'tx' | 'address', v: string) => `https://testnet.bscscan.com/${kind}/${v}`;
-
-function Act({ children, run, id }: { children: ReactNode; run: () => Promise<unknown>; id?: string }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  return (
-    <>
-      <button id={id} disabled={busy} onClick={async () => {
-        setBusy(true);
-        setError('');
-        try { await run(); } catch (e) { setError((e as Error).message.split('\n')[0]); } finally { setBusy(false); }
-      }}>{busy ? 'Working…' : children}</button>
-      {error && <p role="alert">{error}</p>}
-    </>
-  );
-}
-
-function Home() {
-  const open = () => {
-    const secret = newSecret();
-    saveRoom({ secret, name: 'Team wallet', opened: true });
-    location.hash = `/room/${secret}`;
-  };
-  return (
-    <main>
-      <h1>Approve team payments without showing where you are.</h1>
-      <button id="new-room" onClick={open}>Open a signing room</button>
-      <ul>{savedRooms().map((r) => <li key={r.secret}><a href={`#/room/${r.secret}`}>{r.name}</a></li>)}</ul>
-    </main>
-  );
-}
-
 function RoomPage({ secret }: { secret: string }) {
   const r = useRoom(secret);
   const [name, setName] = useState('');
@@ -127,7 +97,7 @@ function Routing() {
   const [bypass, setBypass] = useState<{ blocked: boolean; host: string }>();
   return (
     <main>
-      <h1>Routing report</h1>
+      <h1>Routing report</h1><Report />
       <Act id="ips" run={async () => { const [you, chain] = await Promise.all([homeIp(), exitIp()]); setIps({ you, chain }); }}>Compare IPs</Act>
       {ips && <p id="ip-result">You: {ips.you}. BNB Chain sees: {ips.chain}. {ips.you === ips.chain ? 'These match, so your IP is not hidden.' : 'They differ.'}</p>}
       <Act id="bypass" run={async () => setBypass(await tryBypass())}>Try to skip Nym</Act>
@@ -156,9 +126,26 @@ function Verify() {
 function App() {
   const path = useHash();
   const secret = path.match(/^\/room\/([\w-]{43})$/)?.[1];
+  const { link } = useNet();
   const page = secret ? <RoomPage key={secret} secret={secret} />
     : path === '/routing' ? <Routing /> : path === '/verify' ? <Verify /> : <Home />;
-  return <><nav><a href="#/">Hushsign</a> <a href="#/routing">Routing report</a> <a href="#/verify">Verify</a></nav>{page}<Report /></>;
+  useEffect(() => {
+    if (!document.getElementById(path)?.scrollIntoView) window.scrollTo(0,0);
+    else document.getElementById(path)?.scrollIntoView();
+  }, [path]);
+  return <>
+    <header>
+      <a className="brand" href="#/"><img src={mark} alt="" width="34" height="34" />Hushsign</a>
+      <nav>
+        <a href="#how">How it works</a>
+        <a aria-current={path === '/routing' && 'page'} href="#/routing">Routing report</a>
+        <a aria-current={path === '/verify' && 'page'} href="#/verify">Verify payment</a>
+      </nav>
+      <a href="#/routing" className={`nym ${link}`}><i/>Nym {{off:'standby', connecting:'connecting', ready:'connected', failed:'offline'}[link]}</a>
+    </header>
+    {page}
+    <footer><span>Hushsign &nbsp; / &nbsp; BSC testnet</span><span>Browser keys are for testnet only. Never send real funds.</span></footer>
+  </>;
 }
 
 me();

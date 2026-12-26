@@ -1,0 +1,73 @@
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AlertCircle, Check, Copy as CopyIcon, Mail, Radio } from 'lucide-react';
+import { netState, watchNet } from './core/net';
+
+export const useNet = () => useSyncExternalStore(watchNet, netState);
+export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+export const scan = (kind: 'tx' | 'address', v: string) => `https://testnet.bscscan.com/${kind}/${v}`;
+
+export function Chain() {
+  return <span className="chain eyebrow">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="#dd9900" aria-hidden>
+      <path d="M12 0l7 7-2.7 2.7L12 5.4 7.7 9.7 5 7ZM0 12l3-3 3 3-3 3ZM9 12l3-3 3 3-3 3ZM18 12l3-3 3 3-3 3Zm-6 12-7-7 2.7-2.7 4.3 4.3 4.3-4.3L19 17Z"/>
+    </svg>BNB Chain <i /> Testnet
+  </span>;
+}
+
+export function Copy({value, label}: {value: string; label?: string}) {
+  const [state, setState] = useState('');
+  useEffect(() => {
+    if (!state) return;
+    const timer = setTimeout(() => setState(''), 2400);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return <button className={label ? 'secondary' : 'icon'} aria-label={state || label || 'Copy address'} title={state || label || 'Copy address'}
+    type="button" onClick={async () => {
+      try { await navigator.clipboard.writeText(value); setState('Copied'); }
+      catch { setState('Copy unavailable'); }
+    }}>
+    {state === 'Copied' ? <Check /> : <CopyIcon />}<span role="status" className={label ? '' : 'sr'}>{state || label}</span>
+  </button>;
+}
+
+export function Problem({message}: {message: string}) {
+  const reason = /insufficient funds|exceeds the balance|not enough funds/i.test(message)
+    ? 'Not enough test BNB for gas. Fund your browser wallet and try again.'
+    : /did not answer|mailbox/i.test(message)
+    ? 'The mailbox isn’t answering through Nym. Nothing went direct. Check the room before trying again.'
+    : /did not connect|gateway/i.test(message)
+    ? 'Nym couldn’t connect. Sending is paused. Check your connection and retry.'
+    : message.split('\n')[0];
+  return <p role="alert"><AlertCircle size={18}/>{reason}</p>;
+}
+
+export function Transit({stage}: {stage: string}) {
+  const { link } = useNet();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 15000);
+    return () => clearTimeout(timer);
+  }, []);
+  return <span className="transit" role="status">
+    <span className="track"><i/><i/><i/><Mail size={15}/></span>
+    {link === 'connecting' ? 'Connecting to Nym…' : link === 'failed' ? 'Nym disconnected' : stage}
+    {slow && <small>Still waiting. A new gateway can take 40 seconds. No direct fallback.</small>}
+  </span>;
+}
+
+type Action = { children: ReactNode; run: (stage: (text: string) => void) => Promise<unknown>;
+  id?: string; busy?: string; disabled?: boolean; secondary?: boolean };
+
+export function Act({ children, run, id, busy = 'Travelling through Nym…', disabled, secondary }: Action) {
+  const [stage, setStage] = useState('');
+  const [error, setError] = useState('');
+  return <div className="action">
+    <button id={id} type="button" className={secondary ? 'secondary' : ''} disabled={!!stage || disabled} onClick={async () => {
+      setStage(busy);
+      setError('');
+      try { await run(setStage); } catch (e) { setError((e as Error).message); } finally { setStage(''); }
+    }}>{stage ? <Radio className="pulse" /> : null}{children}</button>
+    {stage && <Transit stage={stage} />}
+    {error && <Problem message={error} />}
+  </div>;
+}
