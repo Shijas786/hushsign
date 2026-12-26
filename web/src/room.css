@@ -47,6 +47,7 @@ textarea { min-height:84px }
 #need { width:88px }
 dialog { padding:32px; margin:auto; width:min(94%,510px); max-height:92svh; color:inherit; border-radius:14px }
 dialog::backdrop { background:#25201555; backdrop-filter:blur(4px) }
+dialog { text-align:left }
 dialog h2 { font-size:32px }
 dialog>.row { margin-bottom:22px }
 body:has(dialog[open]) { overflow:hidden }
