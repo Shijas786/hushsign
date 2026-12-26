@@ -1,0 +1,10 @@
+.try ol { list-style:none; padding:0; margin:26px 0; display:grid; gap:18px }
+.try li { display:flex; gap:14px; align-items:flex-start }
+.try li>i { flex:none; display:grid; place-items:center; width:28px; height:28px; border:1px solid var(--line); border-radius:50%; font:500 13px var(--mono) }
+.try li>i svg { width:15px; height:15px }
+.try li[data-state=next] { opacity:.5 }
+.try li[data-state=done]>i { color:#17613f; border-color:currentColor }
+.try li[data-state=now]>i { color:var(--red); border-color:currentColor }
+.guide { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:22px; font-weight:570 }
+.guide svg { width:20px; height:20px; color:var(--red) }
+.guide a { text-decoration:underline; text-underline-offset:4px }

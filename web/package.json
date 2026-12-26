@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "cosigner": "esbuild cosigner/main.ts --bundle --platform=node --format=esm --outfile=dist-cosigner/cosigner.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
@@ -22,9 +23,11 @@
     "viem": "2.58.15"
   },
   "devDependencies": {
+    "@types/node": "22.19.1",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vitest": "3.2.7"

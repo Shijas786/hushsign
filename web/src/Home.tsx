@@ -38,9 +38,9 @@ const steps = [
 
 export function Home() {
   const rooms = savedRooms();
-  const open = () => {
+  const open = (trial = false) => {
     const secret = newSecret();
-    saveRoom({ secret, name: 'Signing room', opened: true });
+    saveRoom({ secret, name: 'Signing room', opened: true, trial });
     location.hash = `/room/${secret}`;
   };
   return <main className="home">
@@ -49,7 +49,10 @@ export function Home() {
         <Chain />
         <h1>Sign together.<br /><em>Stay private.</em></h1>
         <p>Approve payments from a shared Safe on BNB Chain. Nym hides each signer’s IP address, while approving wallets stay public.</p>
-        <button id="new-room" onClick={open}>Open a signing room <ArrowRight /></button>
+        <div className="row starts">
+          <button id="try" onClick={() => open(true)}>Try it now <ArrowRight /></button>
+          <button id="new-room" className="secondary" onClick={() => open()}>Open a signing room</button>
+        </div>
         {!!rooms.length && <a className="return" href="#rooms">My rooms ({rooms.length})</a>}
       </div>
       <Letter />

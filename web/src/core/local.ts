@@ -4,7 +4,7 @@ import type { Hex } from 'viem';
 const KEY = 'hushsign.key';
 const ROOMS = 'hushsign.rooms';
 
-export type SavedRoom = { secret: string; name: string; opened?: boolean };
+export type SavedRoom = { secret: string; name: string; opened?: boolean; trial?: boolean };
 
 export function me() {
   let k = localStorage.getItem(KEY) as Hex | null;

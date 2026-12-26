@@ -18,13 +18,20 @@ A team wallet needs several people to approve each payment. Those approvals usua
 |---|---|
 | `web` | The app. Holds the keys, encrypts, signs, and talks only to Nym. |
 | `mailbox` | An always-on Nym service in Rust. Stores sealed messages and forwards a short list of BNB Chain calls. |
+| `web/cosigner` | The automated second signer behind "Try it now". Runs beside the mailbox. |
+
+## Try it alone
+
+**Try it now** opens a room with our automated second signer. It sends a little test BNB for gas, funds a 2 of 2 Safe, and approves one small payment after you sign it. You then send the payment to BSC testnet.
+
+To do this, the page gives our signer that room's key, so our service can read that room. It never receives the key of a room you open with your team.
 
 ## Who sees what
 
 | | Your IP | Wallet addresses | Payment note |
 |---|---|---|---|
 | Nym entry gateway | Yes | No | No |
-| Hushsign service | No | Yes, in blockchain calls | No |
+| Hushsign service | No | Yes, in blockchain calls | Only in **Try it now** rooms |
 | BNB Chain | No | Yes | No |
 | Others in the room | No | Yes | Yes |
 
@@ -38,6 +45,8 @@ cd web && npm install
 echo "VITE_MAILBOX=<that address>" > .env.local
 npm run dev
 ```
+
+For **Try it now**, also run `npm run cosigner` in `web`, then start `node dist-cosigner/cosigner.mjs` (Node 22). Give it and the mailbox the same `DATA_DIR` and a funded BSC testnet key in `COSIGNER_KEY`. The included `Dockerfile` runs both.
 
 Tests: `cargo test` in `mailbox`, `npm test` in `web`.
 

@@ -7,6 +7,9 @@ const MAX_PER_ROOM: i64 = 500;
 const KEEP_SECS: i64 = 30 * 24 * 3600;
 const MAX_TOTAL: i64 = 400 * 1024 * 1024;
 const PAGE_BYTES: usize = 24 * 1024;
+/// Our second signer pays the gas for each visitor, so visits are limited.
+const TRIES_PER_HOUR: i64 = 15;
+const TRIES_PER_DAY: i64 = 40;
 
 #[derive(Serialize)]
 pub struct Item {
@@ -25,10 +28,13 @@ impl Store {
     pub fn open(path: &str) -> Result<Self> {
         let db = Connection::open(path)?;
         db.execute_batch(
-            "PRAGMA journal_mode=WAL;
+            "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
              CREATE TABLE IF NOT EXISTS items(
                seq INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL, id TEXT NOT NULL,
-               data TEXT NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch()), UNIQUE(room, id));",
+               data TEXT NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch()), UNIQUE(room, id));
+             CREATE TABLE IF NOT EXISTS tries(
+               secret TEXT PRIMARY KEY, at INTEGER NOT NULL DEFAULT (unixepoch()),
+               gas INTEGER NOT NULL DEFAULT 0, fund INTEGER NOT NULL DEFAULT 0);",
         )?;
         Ok(Self(db))
     }
@@ -57,6 +63,30 @@ impl Store {
             "INSERT OR IGNORE INTO items(room, id, data) VALUES (?1, ?2, ?3)",
             params![room, id, data],
         )?;
+        Ok(())
+    }
+
+    /// Hands a visitor's room to our second signer. Asking again for the same room only extends the visit.
+    pub fn invite(&self, secret: &str) -> Result<()> {
+        ensure!(
+            secret.len() == 43 && secret.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+            "bad room link"
+        );
+        self.0.execute("DELETE FROM tries WHERE at < unixepoch() - 86400", [])?;
+        let known: i64 =
+            self.0.query_row("SELECT count(*) FROM tries WHERE secret = ?1", [secret], |r| r.get(0))?;
+        if known > 0 {
+            // Coming back to a room wakes our signer again. Its gifts stay spent.
+            self.0.execute("UPDATE tries SET at = unixepoch() WHERE secret = ?1", [secret])?;
+            return Ok(());
+        }
+        let (day, hour): (i64, i64) = self.0.query_row(
+            "SELECT count(*), count(*) FILTER (WHERE at > unixepoch() - 3600) FROM tries",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        ensure!(day < TRIES_PER_DAY && hour < TRIES_PER_HOUR, "Our signer is busy. Try again in an hour.");
+        self.0.execute("INSERT INTO tries(secret) VALUES (?1)", [secret])?;
         Ok(())
     }
 
@@ -111,6 +141,19 @@ mod tests {
         s.put(&a, &"2".repeat(32), "newer").unwrap();
         assert_eq!(s.get(&a, 0).unwrap().0.len(), 3);
         assert!(s.get(&b, 0).unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn limits_visits() {
+        let s = Store::open(":memory:").unwrap();
+        for i in 0..TRIES_PER_HOUR {
+            s.invite(&format!("{i:043}")).unwrap();
+        }
+        assert!(s.invite(&"a".repeat(43)).is_err());
+        s.invite(&format!("{:043}", 0)).unwrap();
+        s.0.execute("UPDATE tries SET at = at - 4000", []).unwrap();
+        s.invite(&"a".repeat(43)).unwrap();
+        assert!(s.invite("short").is_err());
     }
 
     #[test]

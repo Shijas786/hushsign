@@ -2,9 +2,10 @@
 .pitch h1 { margin:30px 0 14px; font-size:clamp(56px,7vw,100px); line-height:1.04; letter-spacing:-.049em; font-weight:475 }
 .pitch h1 em { letter-spacing:-.04em }
 .pitch p { max-width:min(92%,445px); font-size:clamp(16px,1.36vw,19px); color:#595853; line-height:1.55; letter-spacing:-.015em }
-#new-room { display:inline-flex; margin-top:32px; gap:26px; padding:16px 25px 16px 28px; font-size:16px; box-shadow:0 4px 8px #2d23130c }
-#new-room svg { width:21px; height:21px; transition:transform .2s }
-#new-room:hover svg { transform:translateX(4px) }
+.starts { margin-top:32px; gap:14px; flex-wrap:wrap }
+#try { display:inline-flex; gap:26px; padding:16px 25px 16px 28px; font-size:16px; box-shadow:0 4px 8px #2d23130c }
+#try svg { width:21px; height:21px; transition:transform .2s }
+#try:hover svg { transform:translateX(4px) }
 .return { display:inline-block; margin:16px 20px 0; text-decoration:underline; text-underline-offset:4px }
 .band { border-top:1px solid var(--line); padding:42px 0 60px }
 .rooms { display:flex; gap:16px; flex-wrap:wrap; margin-top:22px }
@@ -52,7 +53,8 @@
   .hero { display:flex; flex-direction:column; padding:42px 0 56px; text-align:center; gap:44px }
   .pitch h1 { font-size:min(14vw,78px); margin:23px 0 10px }
   .pitch p { margin:auto; max-width:440px; padding:0 6px; font-size:16px }
-  #new-room { margin:24px auto 0; display:flex; padding:13px 22px }
+  .starts { justify-content:center; margin-top:24px }
+  #try { padding:13px 22px }
   .still-life { width:min(88%,450px) }
   .band { padding:32px 0 }
   .steps,.privacy { grid-template-columns:1fr; gap:28px }

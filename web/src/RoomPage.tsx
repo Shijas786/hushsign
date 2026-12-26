@@ -7,6 +7,7 @@ import { slipStatus } from './core/room';
 import { useRoom } from './useRoom';
 import { Act, Chain, Copy, Problem, scan, short, Transit } from './ui';
 import { PaymentSlip } from './PaymentSlip';
+import { TryRoom } from './TryRoom';
 import wax from './art/wax.webp';
 import './room.css';
 
@@ -153,11 +154,12 @@ export function RoomPage({secret}: {secret: string}) {
   const r = useRoom(secret);
   const [modal, setModal] = useState<'invite' | 'payment'>();
   const [ledger, setLedger] = useState(0);
+  const trial = savedRooms().find((item) => item.secret === secret)?.trial;
   const close = () => setModal(undefined);
   const mine = r.room.members.some((m) => m.address === r.account.address);
   const owner = r.safe?.owners.some((a) => isAddressEqual(a, r.account.address));
   useEffect(() => {
-    if (r.loaded) saveRoom({secret, opened: savedRooms().find((item) => item.secret === secret)?.opened, name: r.address ? 'Safe ' + short(r.address) : 'Signing room'});
+    if (r.loaded) saveRoom({...savedRooms().find((item) => item.secret === secret), secret, name: r.address ? 'Safe ' + short(r.address) : 'Signing room'});
   }, [r.loaded, r.address, secret]);
 
   if (!r.loaded) return <main className="loader">
@@ -170,8 +172,8 @@ export function RoomPage({secret}: {secret: string}) {
     <div className="page-title">
       <div><Chain /><h1>Signing room</h1></div>
       <div className="row">
-        {(mine || r.address) && <button className="secondary" onClick={() => setModal('invite')}><Mail />Invite signers</button>}
-        {owner && <button id="new-payment" onClick={() => setModal('payment')}><Plus />New payment</button>}
+        {!trial && (mine || r.address) && <button className="secondary" onClick={() => setModal('invite')}><Mail />Invite signers</button>}
+        {!trial && owner && <button id="new-payment" onClick={() => setModal('payment')}><Plus />New payment</button>}
       </div>
     </div>
     {r.problem && <Problem message={r.problem} />}
@@ -187,7 +189,8 @@ export function RoomPage({secret}: {secret: string}) {
         {!!r.room.members.length && <Signers r={r} />}
         <Identity r={r}/>
       </aside>
-      {r.address ? (r.safe ? <Ledger key={ledger} r={r}/> : <Transit stage="Reading Safe through Nym…" />) : <Setup r={r} />}
+      {trial ? <div><TryRoom r={r} secret={secret} />{r.safe && !!r.room.slips.length && <Ledger r={r} />}</div>
+        : r.address ? (r.safe ? <Ledger key={ledger} r={r}/> : <Transit stage="Reading Safe through Nym…" />) : <Setup r={r} />}
     </div>
     {r.safe && !owner && <p className="hint">This browser isn’t a Safe owner. You can read requests but can’t sign.</p>}
     {modal && <Modal title={modal === 'invite' ? 'Invite signers' : 'New payment'} close={close}>

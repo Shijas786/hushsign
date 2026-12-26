@@ -141,6 +141,9 @@ export const mailPut = (room: string, data: string) =>
 export const mailGet = (room: string, after: number) =>
   ask('Collect sealed messages', { op: 'get', room, after });
 
+/** Gives this room's link to our own second signer, for visitors without a teammate. */
+export const inviteSigner = (secret: string) => ask('Invite our signer', { op: 'invite', secret });
+
 export async function askChain(what: string, calls: { method: string; params: unknown[] }[]): Promise<RpcResult[]> {
   const r = await ask(what, { op: 'rpc', calls });
   if (r.results?.length !== calls.length) throw new Error('BNB Chain sent an incomplete answer.');

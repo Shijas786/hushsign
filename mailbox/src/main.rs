@@ -30,6 +30,7 @@ enum Request {
     Get { room: String, after: i64 },
     Rpc { calls: Vec<Value> },
     Exit,
+    Invite { secret: String },
 }
 
 fn reply(req: &str, result: Result<Value>) -> Vec<u8> {
@@ -47,6 +48,7 @@ fn parse(raw: &[u8]) -> Result<(Recipient, Envelope)> {
 async fn main() -> Result<()> {
     let dir = std::env::var("DATA_DIR").unwrap_or_else(|_| "data".into());
     std::fs::create_dir_all(&dir)?;
+    let cosigner = std::env::var("COSIGNER_KEY").is_ok();
     let store = Store::open(&format!("{dir}/mailbox.db"))?;
     let nodes = std::env::var("BSC_NODES").unwrap_or_else(|_| NODES.into());
     let relay = Relay::new(nodes.split(',').map(str::to_owned).collect())?;
@@ -76,6 +78,8 @@ async fn main() -> Result<()> {
                         Request::Get { room, after } => store
                             .get(&room, after)
                             .map(|(items, more)| json!({ "items": items, "more": more })),
+                        Request::Invite { .. } if !cosigner => Err(anyhow::anyhow!("Our signer is offline.")),
+                        Request::Invite { secret } => store.invite(&secret).map(|_| json!({})),
                         request => {
                             let Ok(slot) = slots.clone().try_acquire_owned() else {
                                 let busy = reply(&req, Err(anyhow::anyhow!("busy, try again")));
