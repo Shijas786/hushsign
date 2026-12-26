@@ -68,3 +68,27 @@ test('a slip from someone who is not an owner cannot hold a number', async () =>
   expect(slipStatus(room.slips[0], safe, room.slips).state).toBe('replaced');
   expect(nextNonce(safe, room.slips)).toBe(4);
 });
+
+const refuse = (by: typeof a, p: Payment) => ({ by: by.address, at: 2, entry: { kind: 'refuse' as const, hash: paymentHash(p) } });
+
+test('a slip that lost its number never comes back, so its new copy cannot be paid twice', async () => {
+  const lost = { ...payment, value: '2' };
+  const room = await buildRoom([propose(a, payment), propose(b, lost), propose(b, { ...lost, nonce: 5 }), refuse(a, payment)]);
+  expect(room.slips.map((s) => slipStatus(s, safe, room.slips).state)).toEqual(['refused', 'replaced', 'queued']);
+  expect(nextNonce(safe, room.slips)).toBe(4);
+});
+
+test('a refused payment can be proposed again unchanged', async () => {
+  const room = await buildRoom([propose(a, payment), refuse(b, payment), propose(a, payment)]);
+  expect(room.slips).toHaveLength(1);
+  expect(slipStatus(room.slips[0], safe, room.slips)).toMatchObject({ state: 'waiting', refused: [] });
+});
+
+test('the opener keeps the room even if someone else joins first', async () => {
+  const join = (by: typeof a) => ({ by: by.address, at: 1, entry: { kind: 'join' as const, name: 'x' } });
+  const link = (by: typeof a, s: string) => ({ by: by.address, at: 1, entry: { kind: 'safe' as const, safe: s as `0x${string}` } });
+  const mine = payment.safe;
+  const room = await buildRoom([{ by: a.address, at: 1, entry: { kind: 'open' } }, join(b), link(b, stranger.address), join(a), link(a, mine)]);
+  expect(room.opener).toBe(a.address);
+  expect(room.safes).toEqual([mine]);
+});

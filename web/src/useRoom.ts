@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Address, Hex } from 'viem';
 import { client, readSafe, send } from './core/chain';
-import { me } from './core/local';
+import { me, savedRooms } from './core/local';
 import { mailGet, mailPut } from './core/net';
 import { buildRoom, emptyRoom, nextNonce, pack, signPayment, slipStatus, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
 import { createdSafe, createSafeCall, executeCall, paymentHash } from './core/safe';
@@ -40,7 +40,6 @@ export function useRoom(secret: string) {
         more = Boolean(r.more && r.items?.length);
       }
       if (fresh) setRoom((latest.current = await buildRoom(log.current)));
-      setLoaded(true);
     });
     return turn.current;
   }, [secret]);
@@ -59,6 +58,9 @@ export function useRoom(secret: string) {
     const loop = async () => {
       try {
         await collect();
+        // Claims the room before anyone joins, so sharing the link early cannot give it away.
+        if (!latest.current.opener && savedRooms().some((s) => s.secret === secret && s.opened)) await post({ kind: 'open' });
+        if (live) setLoaded(true);
         if (live) setProblem('');
       } catch (e) {
         if (live) setProblem((e as Error).message);
@@ -67,7 +69,7 @@ export function useRoom(secret: string) {
     };
     void loop();
     return () => { live = false; clearTimeout(timer); };
-  }, [collect]);
+  }, [collect, post, secret]);
 
   const progress = room.slips.reduce((n, s) => n + 1 + s.sent.length, 0);
   useEffect(() => { refresh().catch((e) => setProblem(e.message)); }, [refresh, progress]);
@@ -79,9 +81,9 @@ export function useRoom(secret: string) {
     openSafe: async (a: Address) => { await readSafe(a); await post({ kind: 'safe', safe: a }); },
     createSafe: async (threshold: number) => {
       await collect();
-      const { members, safes } = latest.current;
+      const { members, safes, opener } = latest.current;
       if (safes.length) throw new Error('This room already has a Safe.');
-      if (members[0]?.address !== account.address) throw new Error(`${members[0]?.name} opened this room and creates the Safe.`);
+      if (opener !== account.address) throw new Error('Only the person who opened this room can create the Safe.');
       const owners = members.map((m) => m.address);
       const receipt = await send(account, createSafeCall(owners, threshold, BigInt(`0x${randomHex(16)}`)));
       const made = createdSafe(receipt);

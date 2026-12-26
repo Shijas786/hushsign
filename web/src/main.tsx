@@ -33,7 +33,7 @@ function Act({ children, run, id }: { children: ReactNode; run: () => Promise<un
 function Home() {
   const open = () => {
     const secret = newSecret();
-    saveRoom({ secret, name: 'Team wallet' });
+    saveRoom({ secret, name: 'Team wallet', opened: true });
     location.hash = `/room/${secret}`;
   };
   return (
@@ -53,7 +53,7 @@ function RoomPage({ secret }: { secret: string }) {
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
-  const opener = r.room.members[0];
+  const opener = r.room.members.find((m) => m.address === r.room.opener);
   const mine = r.room.members.some((m) => m.address === r.account.address);
   if (!r.loaded) return <main><p>Connecting through Nym…</p>{r.problem && <p role="alert">{r.problem}</p>}</main>;
   return (
@@ -67,8 +67,8 @@ function RoomPage({ secret }: { secret: string }) {
       </form>}
       <h2>Signers</h2>
       <ul id="members">{r.room.members.map((m) => <li key={m.address}>{m.name} {short(m.address)}</li>)}</ul>
-      {!r.address && mine && opener.address !== r.account.address && <p>{opener.name} opened this room and creates the Safe.</p>}
-      {!r.address && opener?.address === r.account.address && <section>
+      {!r.address && mine && r.room.opener !== r.account.address && <p>{opener?.name ?? 'The person who opened this room'} creates the Safe.</p>}
+      {!r.address && mine && r.room.opener === r.account.address && <section>
         <label>Approvals needed <input id="need" type="number" min={1} max={r.room.members.length} value={need} onChange={(e) => setNeed(+e.target.value)} /></label>
         <Act id="create" run={() => {
           if (need < 1 || need > r.room.members.length) throw new Error('Approvals needed must be between 1 and the number of signers.');
@@ -93,7 +93,7 @@ function RoomPage({ secret }: { secret: string }) {
         }}>Create payment slip</Act>
       </section>}
       {r.safe && r.room.slips.map((s) => {
-        const { state, valid } = slipStatus(s, r.safe!, r.room.slips);
+        const { state, valid, refused } = slipStatus(s, r.safe!, r.room.slips);
         const signed = valid.some((v) => v.by === r.account.address);
         return (
           <article key={s.hash} data-slip data-state={state}>
@@ -102,6 +102,7 @@ function RoomPage({ secret }: { secret: string }) {
             <p>{s.note}</p>
             <p>{valid.length} of {r.safe!.threshold} signed</p>
             {['waiting', 'queued'].includes(state) && !signed && <><Act id="sign" run={() => r.sign(s)}>Sign</Act><Act id="refuse" run={() => r.refuse(s)}>Refuse</Act></>}
+            {refused.length > 0 && <p>{refused.length} refused</p>}
             {state === 'ready' && <Act id="pay" run={() => r.pay(s)}>Send payment</Act>}
             {s.sent.map((t) => <a key={t} data-tx href={scan('tx', t)}>{t}</a>)}
           </article>

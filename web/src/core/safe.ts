@@ -1,5 +1,5 @@
 import {
-  concat, encodeFunctionData, hashTypedData, isAddressEqual, parseAbi, parseEventLogs,
+  concat, keccak256, slice, encodeFunctionData, hashTypedData, isAddressEqual, parseAbi, parseEventLogs,
   recoverAddress, zeroAddress, type Address, type Hex, type TransactionReceipt,
 } from 'viem';
 
@@ -7,6 +7,13 @@ export const CHAIN_ID = 97;
 const FACTORY: Address = '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67';
 const SINGLETON: Address = '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762';
 const FALLBACK: Address = '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99';
+
+/** The Safe 1.4.1 contracts a real wallet can point at, and the code every 1.4.1 wallet shares. */
+const SINGLETONS: Address[] = [SINGLETON, '0x41675C099F32341bf84BFc5382aF534df5C7461a'];
+const WALLET_CODE: Hex = '0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c';
+export const isRealSafe = (code: Hex | undefined, slot0: Hex | undefined) =>
+  Boolean(code && slot0 && keccak256(code) === WALLET_CODE &&
+    SINGLETONS.some((s) => isAddressEqual(s, slice(slot0, 12))));
 
 export const safeAbi = parseAbi([
   'function setup(address[] owners, uint256 threshold, address to, bytes data, address fallbackHandler, address paymentToken, uint256 payment, address paymentReceiver)',

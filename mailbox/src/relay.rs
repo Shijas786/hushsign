@@ -11,6 +11,8 @@ const ALLOWED: &[&str] = &[
     "eth_estimateGas",
     "eth_gasPrice",
     "eth_getBalance",
+    "eth_getCode",
+    "eth_getStorageAt",
     "eth_getTransactionByHash",
     "eth_getTransactionCount",
     "eth_getTransactionReceipt",
@@ -36,7 +38,7 @@ pub fn check(calls: &[Value]) -> Result<()> {
 
 impl Relay {
     pub fn new(nodes: Vec<String>) -> Result<Self> {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(8)).build()?;
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(5)).build()?;
         Ok(Self { http, nodes })
     }
 

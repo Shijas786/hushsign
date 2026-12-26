@@ -1,6 +1,6 @@
 import { decodeFunctionData, isAddressEqual, parseEventLogs, recoverAddress, size, slice, type Address, type Hex } from 'viem';
 import { client } from './chain';
-import { paymentHash, safeAbi } from './safe';
+import { isRealSafe, paymentHash, safeAbi } from './safe';
 
 export type Proof = { safe: Address; to: Address; value: bigint; signers: Address[]; threshold: number; owners: Address[]; block: bigint };
 
@@ -15,15 +15,19 @@ export async function verifyPayment(tx: Hex): Promise<Proof> {
   const [to, value, data, operation, , , , , , sigs] = call.args;
   if (data !== '0x' || operation !== 0) throw new Error('That Safe transaction is not a plain payment.');
   const safe = t.to;
+  const [code, slot0] = await Promise.all([client.getCode({ address: safe }), client.getStorageAt({ address: safe, slot: '0x0' })]);
+  if (!isRealSafe(code, slot0)) throw new Error('The sender is not a Safe 1.4.1 wallet, so this payment cannot be checked.');
   const done = parseEventLogs({ abi: safeAbi, logs: receipt.logs, eventName: 'ExecutionSuccess' })
     .find((l) => isAddressEqual(l.address, safe));
   if (!done) throw new Error('The Safe did not confirm this payment.');
   const at = { address: safe, abi: safeAbi } as const;
+  // The signers as they were when it was paid: the team may have changed since.
+  const then = { ...at, blockNumber: receipt.blockNumber } as const;
   const [owners, threshold, next] = await Promise.all([
-    client.readContract({ ...at, functionName: 'getOwners' }),
-    client.readContract({ ...at, functionName: 'getThreshold' }),
-    client.readContract({ ...at, functionName: 'nonce' }),
-  ]);
+    client.readContract({ ...then, functionName: 'getOwners' }),
+    client.readContract({ ...then, functionName: 'getThreshold' }),
+    client.readContract({ ...then, functionName: 'nonce' }),
+  ]).catch(() => { throw new Error('This payment is too old for our BNB Chain node to check its signers.'); });
   const base = { safe, to, value: value.toString() };
   let nonce = Number(next) - 1;
   while (nonce >= 0 && paymentHash({ ...base, nonce }) !== done.args.txHash) nonce--;
@@ -33,6 +37,6 @@ export async function verifyPayment(tx: Hex): Promise<Proof> {
     const who = await recoverAddress({ hash: done.args.txHash, signature: slice(sigs, i, i + 65) });
     if (owners.some((o) => isAddressEqual(o, who)) && !signers.some((s) => isAddressEqual(s, who))) signers.push(who);
   }
-  if (signers.length < Number(threshold)) throw new Error('Not enough current signers approved this payment.');
+  if (signers.length < Number(threshold)) throw new Error('Not enough signers approved this payment.');
   return { safe, to, value, signers, threshold: Number(threshold), owners: [...owners], block: receipt.blockNumber };
 }

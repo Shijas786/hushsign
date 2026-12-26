@@ -50,6 +50,23 @@ type Reply = { req: string; error?: string; items?: { seq: number; id: string; d
 type Mail = { send: (o: object) => Promise<void>; address: string; stop: () => void };
 const waiting = new Map<string, (r: Reply) => void>();
 
+/** The SDK starts a worker but offers no way to end it, so keep a handle on the one it creates. */
+async function startNym() {
+  const Native = globalThis.Worker;
+  let worker: Worker | undefined;
+  globalThis.Worker = class extends Native {
+    constructor(...args: ConstructorParameters<typeof Worker>) {
+      super(...args);
+      worker = this;
+    }
+  };
+  const starting = createNymMixnetClient();
+  globalThis.Worker = Native;
+  const nym = await starting;
+  const stop = () => void within(nym.client.stop(), 3000, 'timeout').catch(() => {}).finally(() => worker?.terminate());
+  return { nym, stop };
+}
+
 let mail: Promise<Mail> | undefined;
 const openMail = () => (mail ??= (async () => {
   setLink('connecting');
@@ -58,7 +75,7 @@ const openMail = () => (mail ??= (async () => {
     return await logged(
       { what: 'Connect to Nym', to: 'Nym gateway', route: 'direct', why: 'The first hop into Nym has to be direct.' },
       async () => {
-        const nym = await createNymMixnetClient();
+        const { nym, stop } = await startNym();
         const address = new Promise<string>((r) =>
           nym.events.subscribeToConnected((e) => { if (e.args.address) r(e.args.address); }));
         nym.events.subscribeToTextMessageReceivedEvent((e) => {
@@ -67,7 +84,6 @@ const openMail = () => (mail ??= (async () => {
             waiting.get(r.req)?.(r);
           } catch { /* not for us */ }
         });
-        const stop = () => void nym.client.stop().catch(() => {});
         const start = nym.client.start({ clientId: randomHex(8), nymApiUrl: NYM_API, forceTls: true });
         const me = await within(start.then(() => address), 30_000, 'Nym did not connect.').catch((e) => { stop(); throw e; });
         setLink('ready');
@@ -87,11 +103,11 @@ const openMail = () => (mail ??= (async () => {
   }
 })());
 
-/** Drops a connection that stopped answering. The next one uses a new client id, so Nym picks a gateway again. */
+/** Drops a connection that stopped answering. The next one uses a new client id, so Nym picks a gateway again. The old one stays a while in case an answer is late. */
 async function retire(old: Mail) {
   if ((await mail?.catch(() => undefined)) !== old) return;
   mail = undefined;
-  old.stop();
+  setTimeout(old.stop, 20_000);
 }
 
 /**

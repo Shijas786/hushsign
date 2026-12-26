@@ -3,6 +3,7 @@ import type { PrivateKeyAccount } from 'viem/accounts';
 import { paymentHash, safeTypedData, signedBy, type Payment } from './safe';
 
 export type Entry =
+  | { kind: 'open' }
   | { kind: 'join'; name: string }
   | { kind: 'safe'; safe: Address }
   | { kind: 'propose'; payment: Payment; note: string }
@@ -14,9 +15,11 @@ type Signed = { by: Address; at: number; entry: Entry };
 
 export type Slip = {
   hash: Hex; payment: Payment; note: string; by: Address; at: number;
-  sigs: { by: Address; sig: Hex; at: number }[]; refused: Address[]; sent: Hex[];
+  sigs: { by: Address; sig: Hex; at: number }[]; sent: Hex[];
+  /** Proposals and refusals of this slip, numbered by their place in the mailbox. */
+  moves: { seq: number; by: Address; kind: 'propose' | 'refuse' }[];
 };
-export type Room = { members: { address: Address; name: string }[]; safes: Address[]; slips: Slip[] };
+export type Room = { opener?: Address; members: { address: Address; name: string }[]; safes: Address[]; slips: Slip[] };
 
 export const emptyRoom = (): Room => ({ members: [], safes: [], slips: [] });
 
@@ -27,6 +30,7 @@ export async function pack(me: PrivateKeyAccount, roomId: string, entry: Entry):
 
 function wellFormed(e: Entry): boolean {
   switch (e?.kind) {
+    case 'open': return true;
     case 'join': return typeof e.name === 'string';
     case 'safe': return isAddress(e.safe);
     case 'propose': {
@@ -58,28 +62,33 @@ const has = (list: Address[], a: Address) => list.some((x) => isAddressEqual(x, 
 /** Rebuilds the room. Raw Nym messages can arrive in any order, so slips are read before signatures. */
 export async function buildRoom(all: Signed[]): Promise<Room> {
   const room = emptyRoom();
+  room.opener = all.find((m) => m.entry.kind === 'open')?.by;
   for (const { by, entry: e } of all) {
     if (e.kind === 'join' && !has(room.members.map((m) => m.address), by)) {
       room.members.push({ address: by, name: e.name.slice(0, 40) });
     }
   }
-  for (const { by, at, entry: e } of all) {
-    if (e.kind === 'safe' && room.members[0]?.address === by && !has(room.safes, e.safe)) room.safes.push(e.safe);
+  room.opener ??= room.members[0]?.address;
+  for (const [seq, { by, at, entry: e }] of all.entries()) {
+    if (e.kind === 'safe' && room.opener === by && !has(room.safes, e.safe)) room.safes.push(e.safe);
     if (e.kind === 'propose') {
       const hash = paymentHash(e.payment);
-      if (!room.slips.some((s) => s.hash === hash)) {
-        room.slips.push({ hash, payment: e.payment, note: e.note.slice(0, 280), by, at, sigs: [], refused: [], sent: [] });
+      let slip = room.slips.find((s) => s.hash === hash);
+      if (!slip) {
+        slip = { hash, payment: e.payment, note: e.note.slice(0, 280), by, at, sigs: [], sent: [], moves: [] };
+        room.slips.push(slip);
       }
+      slip.moves.push({ seq, by, kind: 'propose' });
     }
   }
-  for (const { by, at, entry: e } of all) {
+  for (const [seq, { by, at, entry: e }] of all.entries()) {
     if (!('hash' in e)) continue;
     const slip = room.slips.find((s) => s.hash === e.hash);
     if (!slip) continue;
     if (e.kind === 'sign' && !has(slip.sigs.map((s) => s.by), by) && (await signedBy(slip.payment, e.sig, by))) {
       slip.sigs.push({ by, sig: e.sig, at });
     }
-    if (e.kind === 'refuse' && !has(slip.refused, by)) slip.refused.push(by);
+    if (e.kind === 'refuse') slip.moves.push({ seq, by, kind: 'refuse' });
     if (e.kind === 'sent' && !slip.sent.includes(e.tx)) slip.sent.push(e.tx);
   }
   return room;
@@ -89,31 +98,53 @@ export const signPayment = (me: PrivateKeyAccount, p: Payment) => me.signTypedDa
 
 export type SafeState = { owners: Address[]; threshold: number; nonce: number; balance: bigint };
 
-/** Refused by so many owners that it can no longer reach the threshold. */
-const isDead = (slip: Slip, safe: SafeState) =>
-  safe.owners.filter((o) => !has(slip.refused, o)).length < safe.threshold;
-
-/** Mailbox order is the same for everyone, so all signers agree which slip holds a payment number. */
-const holder = (nonce: number, safe: SafeState, slips: Slip[]) =>
-  slips.find((s) => s.payment.nonce === nonce && has(safe.owners, s.by) && !isDead(s, safe));
+/**
+ * Replays who claimed a payment number, in mailbox order, so every signer gets the same answer.
+ * The first slip keeps the number until too many owners refuse it. A slip that lost the number
+ * never gets it back by itself: its payment may already have been proposed again under another one.
+ */
+function claim(nonce: number, safe: SafeState, slips: Slip[]) {
+  const moves = slips.filter((s) => s.payment.nonce === nonce)
+    .flatMap((slip) => slip.moves.map((m) => ({ ...m, slip })))
+    .filter((m) => has(safe.owners, m.by))
+    .sort((x, y) => x.seq - y.seq);
+  let holder: Slip | undefined;
+  let refused: Address[] = [];
+  const dead = new Set<Slip>();
+  for (const { kind, by, slip } of moves) {
+    if (kind === 'propose' && !holder) {
+      holder = slip;
+      refused = [];
+      dead.delete(slip);
+    } else if (kind === 'refuse' && slip === holder && !has(refused, by)) {
+      refused.push(by);
+      if (safe.owners.length - refused.length < safe.threshold) {
+        dead.add(slip);
+        holder = undefined;
+      }
+    }
+  }
+  return { holder, refused, dead };
+}
 
 export function nextNonce(safe: SafeState, slips: Slip[]) {
   let n = safe.nonce;
-  while (holder(n, safe, slips)) n++;
+  while (claim(n, safe, slips).holder) n++;
   return n;
 }
 
 export type SlipState = 'waiting' | 'ready' | 'queued' | 'paid' | 'closed' | 'refused' | 'replaced';
 
 /** Only current owners count: anyone with the invite can post, but the Safe decides who signs. */
-export function slipStatus(slip: Slip, safe: SafeState, slips: Slip[]): { state: SlipState; valid: Slip['sigs'] } {
+export function slipStatus(slip: Slip, safe: SafeState, slips: Slip[]): { state: SlipState; valid: Slip['sigs']; refused: Address[] } {
+  const { holder, refused, dead } = claim(slip.payment.nonce, safe, slips);
   const valid = slip.sigs.filter((s) => has(safe.owners, s.by));
   const state = (): SlipState => {
     if (slip.payment.nonce < safe.nonce) return slip.sent.length ? 'paid' : 'closed';
-    if (isDead(slip, safe)) return 'refused';
-    if (holder(slip.payment.nonce, safe, slips) !== slip) return 'replaced';
+    if (dead.has(slip)) return 'refused';
+    if (holder !== slip) return 'replaced';
     if (slip.payment.nonce > safe.nonce) return 'queued';
     return valid.length >= safe.threshold ? 'ready' : 'waiting';
   };
-  return { state: state(), valid };
+  return { state: state(), valid, refused: holder === slip ? refused : [] };
 }
