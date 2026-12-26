@@ -44,8 +44,8 @@ function Restore() {
   </>;
 }
 
-export function Backup() {
-  const [restoring, setRestoring] = useState(false);
+export function Backup({restore = false}: {restore?: boolean}) {
+  const [restoring, setRestoring] = useState(restore);
   return <div className="form">
     <div className="tabs">
       <button type="button" aria-pressed={!restoring} onClick={() => setRestoring(false)}>Back up</button>

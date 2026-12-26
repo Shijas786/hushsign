@@ -55,7 +55,7 @@ Free gas covers 12 people in BNB or 6 in USDT. For a longer USDT list, the signe
 
 ## Keep your key
 
-The signing key lives in your browser. **Back up wallet** saves it and your room links to a file locked with your password (PBKDF2 and AES-GCM). **Restore** brings them back on any device. The file is made and opened in the browser.
+The signing key lives in your browser. **Back up wallet** saves it and your room links to a file locked with your password (PBKDF2 and AES-GCM). **Restore a wallet** on the home page brings them back on any device. The file is made and opened in the browser.
 
 **Alert me** tells you when a payment needs you while the room is open in a background tab. The alert never shows an amount or a name.
 
