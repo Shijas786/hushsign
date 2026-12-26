@@ -1,6 +1,6 @@
 import {
   concat, keccak256, slice, encodeFunctionData, hashTypedData, isAddressEqual, parseAbi, parseEventLogs,
-  recoverAddress, size, zeroAddress, encodePacked, hexToBigInt, getAddress, decodeFunctionData, type Address, type Hex, type TransactionReceipt,
+  recoverAddress, size, zeroAddress, encodePacked, hexToBigInt, getAddress, decodeFunctionData, erc20Abi, isAddress, type Address, type Hex, type TransactionReceipt,
 } from 'viem';
 
 export const CHAIN_ID = 97;
@@ -30,37 +30,72 @@ const factoryAbi = parseAbi([
 
 /** Safe's own contract for sending several payments in one transaction: all of them arrive, or none. */
 export const BATCH: Address = '0x9641d764fc13c8B624c04430C7356C1C7C8102e2';
-/** The longest list MegaFuel still pays gas for with four signatures. */
 export const MAX_PAYEES = 12;
+/** USDT on BSC testnet, with 18 decimals like BNB. It is the only token the app can sign for. */
+export const USDT: Address = '0x337610d27c682E347C9cD60BD4b3b107C9d34dDd';
+export const isUsdt = (a: unknown) => typeof a === 'string' && isAddress(a) && isAddressEqual(a, USDT);
 const batchAbi = parseAbi(['function multiSend(bytes transactions) payable']);
 
 export type Payee = { to: Address; value: string; name?: string };
-/** With `pays`, `to` is the batch contract and `value` is the total. */
-export type Payment = { safe: Address; to: Address; value: string; nonce: number; pays?: Payee[] };
+/** With `pays`, `to` is the batch contract and `value` is the total. Without `token`, the payment is in BNB. */
+export type Payment = { safe: Address; to: Address; value: string; nonce: number; pays?: Payee[]; token?: Address };
+export const unit = (p: { token?: Address }) => (p.token ? 'USDT' : 'BNB');
 
-export const paying = (payees: Payee[]): Pick<Payment, 'to' | 'value' | 'pays'> => payees.length === 1
-  ? { to: payees[0].to, value: payees[0].value }
-  : { to: BATCH, value: payees.reduce((n, p) => n + BigInt(p.value), 0n).toString(), pays: payees };
+export const paying = (payees: Payee[], token?: Address): Pick<Payment, 'to' | 'value' | 'pays' | 'token'> => ({
+  ...(payees.length === 1 ? { to: payees[0].to, value: payees[0].value }
+    : { to: BATCH, value: payees.reduce((n, p) => n + BigInt(p.value), 0n).toString(), pays: payees }),
+  ...(token && { token }),
+});
+
+/** The longest payroll MegaFuel still pays gas for: a USDT row takes more bytes than a BNB row. */
+export const freePayees = (token?: Address) => (token ? 6 : MAX_PAYEES);
+
+const TRANSFER_BYTES = 68;
+const transfer = (to: Address, value: string) =>
+  encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [to, BigInt(value)] });
+
+/** Reads a token transfer back, or null if the call does anything else. */
+export function readTransfer(data: Hex): Payee | null {
+  try {
+    const call = decodeFunctionData({ abi: erc20Abi, data });
+    if (call.functionName !== 'transfer') return null;
+    const [to, amount] = call.args;
+    const value = amount.toString();
+    return transfer(to, value) === data.toLowerCase() ? { to: getAddress(to), value } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** What the Safe is asked to do. Only a payroll uses a delegate call, and only to the batch contract. */
 function order(p: Payment) {
-  if (!p.pays) return { to: p.to, value: BigInt(p.value), data: '0x' as Hex, operation: 0 };
+  if (!p.pays) {
+    return p.token ? { to: p.token, value: 0n, data: transfer(p.to, p.value), operation: 0 }
+      : { to: p.to, value: BigInt(p.value), data: '0x' as Hex, operation: 0 };
+  }
   const packed = concat(p.pays.map((x) => encodePacked(
-    ['uint8', 'address', 'uint256', 'uint256'], [0, x.to, BigInt(x.value), 0n])));
+    ['uint8', 'address', 'uint256', 'uint256', 'bytes'],
+    p.token ? [0, p.token, 0n, BigInt(TRANSFER_BYTES), transfer(x.to, x.value)] : [0, x.to, BigInt(x.value), 0n, '0x'])));
   return { to: BATCH, value: 0n, data: encodeFunctionData({ abi: batchAbi, args: [packed] }), operation: 1 };
 }
 
-/** Reads the payees back from a batch, or null if it does anything besides paying people. */
-export function readBatch(data: Hex): Payee[] | null {
+/** Reads the payees back from a batch, or null if it does anything besides paying people in one currency. */
+export function readBatch(data: Hex): { pays: Payee[]; token?: Address } | null {
   try {
     const [packed] = decodeFunctionData({ abi: batchAbi, data }).args;
+    const token = hexToBigInt(slice(packed, 53, 85)) ? USDT : undefined;
+    const length = token ? 85 + TRANSFER_BYTES : 85;
     const pays: Payee[] = [];
-    for (let i = 0; i < size(packed); i += 85) {
-      const row = slice(packed, i, i + 85, { strict: true });
-      if (hexToBigInt(slice(row, 0, 1)) || hexToBigInt(slice(row, 53))) return null;
-      pays.push({ to: getAddress(slice(row, 1, 21)), value: hexToBigInt(slice(row, 21, 53)).toString() });
+    for (let i = 0; i < size(packed); i += length) {
+      const row = slice(packed, i, i + length, { strict: true });
+      const to = getAddress(slice(row, 1, 21));
+      const value = hexToBigInt(slice(row, 21, 53));
+      if (hexToBigInt(slice(row, 0, 1)) || hexToBigInt(slice(row, 53, 85)) !== BigInt(length - 85)) return null;
+      const paid = !token ? { to, value: value.toString() } : isUsdt(to) && !value ? readTransfer(slice(row, 85)) : null;
+      if (!paid) return null;
+      pays.push(paid);
     }
-    return pays.length ? pays : null;
+    return pays.length ? { pays, ...(token && { token }) } : null;
   } catch {
     return null;
   }

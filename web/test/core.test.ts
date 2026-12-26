@@ -2,9 +2,11 @@ import { expect, test, vi } from 'vitest';
 import { decodeFunctionData, size } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { newSecret, open, roomKeys, seal } from '../src/core/seal';
-import { buildRoom, nextNonce, pack, signPayment, slipStatus, unpack } from '../src/core/room';
+import { buildRoom, nextNonce, pack, signPayment, slipStatus, todo, unpack } from '../src/core/room';
+import { makeBackup, readBackup } from '../src/core/backup';
+import { readPayment } from '../src/core/verify';
 import { readList } from '../src/core/list';
-import { executeCall, MAX_PAYEES, paymentHash, paying, readBatch, safeAbi, type Payment } from '../src/core/safe';
+import { executeCall, MAX_PAYEES, paymentHash, paying, readBatch, safeAbi, USDT, type Payment } from '../src/core/safe';
 
 const person = () => privateKeyToAccount(generatePrivateKey());
 const [a, b, stranger] = [person(), person(), person()];
@@ -131,7 +133,7 @@ const payroll: Payment = { safe: a.address, nonce: 4, ...paying(payees) };
 test('a payroll call pays exactly the people on the list', () => {
   const { args } = decodeFunctionData({ abi: safeAbi, data: executeCall(payroll, [{ by: a.address, sig: '0x12' }]).data });
   expect(args![3]).toBe(1);
-  expect(readBatch(args![2] as `0x${string}`)).toEqual(payees.map(({ to, value }) => ({ to, value })));
+  expect(readBatch(args![2] as `0x${string}`)).toEqual({ pays: payees.map(({ to, value }) => ({ to, value })) });
   expect(paymentHash({ ...payroll, pays: [payees[1], payees[0]] })).not.toBe(paymentHash(payroll));
   expect(readBatch('0x1234')).toBeNull();
 });
@@ -172,4 +174,65 @@ test('a pasted list is read without guessing amounts', () => {
 test('a pasted row with a missing or short address is kept, so nobody is left out', () => {
   expect(readList(`Ana,${a.address},1\nBen,,2\nLena,0x1234,3`)).toEqual([
     { name: 'Ana', to: a.address, amount: '1' }, { name: 'Ben', to: '', amount: '2' }, { name: 'Lena', to: '0x1234', amount: '3' }]);
+});
+
+const read = (p: Payment) => {
+  const { args } = decodeFunctionData({ abi: safeAbi, data: executeCall(p, [{ by: a.address, sig: '0x12' }]).data });
+  return readPayment(...(args!.slice(0, 4) as Parameters<typeof readPayment>));
+};
+
+test('every kind of payment reads back from its transaction as it was signed', () => {
+  for (const token of [undefined, USDT]) {
+    for (const list of [payees.slice(0, 1), payees]) {
+      const p: Payment = { safe: a.address, nonce: 4, ...paying(list, token) };
+      const back = read(p)!;
+      expect(back.token).toBe(token);
+      expect(back.value).toBe(p.value);
+      expect(paymentHash({ ...back, safe: p.safe, nonce: p.nonce })).toBe(paymentHash(p));
+    }
+  }
+  const usdt: Payment = { safe: a.address, nonce: 4, ...paying(payees.slice(0, 1), USDT) };
+  expect(paymentHash(usdt)).not.toBe(paymentHash({ ...usdt, token: undefined }));
+});
+
+test('a call to another token, or one that also does something else, is not a payment', () => {
+  const { args } = decodeFunctionData({ abi: safeAbi, data: executeCall(
+    { safe: a.address, nonce: 4, ...paying(payees.slice(0, 1), USDT) }, [{ by: a.address, sig: '0x12' }]).data });
+  const data = args![2] as `0x${string}`;
+  expect(readPayment(USDT, 0n, data, 0)).not.toBeNull();
+  expect(readPayment(b.address, 0n, data, 0)).toBeNull();
+  expect(readPayment(USDT, 1n, data, 0)).toBeNull();
+  expect(readPayment(USDT, 0n, data, 1)).toBeNull();
+  expect(readPayment(USDT, 0n, `${data}00`, 0)).toBeNull();
+  expect(readPayment(USDT, 0n, data.replace('0xa9059cbb', '0x095ea7b3') as `0x${string}`, 0)).toBeNull();
+});
+
+test('a request in an unknown token is dropped', async () => {
+  const send = (token: unknown) => pack(a, 'r', { kind: 'propose', note: '', payment: { ...payment, token } as Payment }).then((t) => unpack('r', t));
+  expect(await send(USDT)).not.toBeNull();
+  expect(await send(b.address)).toBeNull();
+  expect(await send(null)).toBeNull();
+});
+
+test('a slip waits only for owners who can still act on it', async () => {
+  const hash = paymentHash(payment);
+  const base = [
+    { by: a.address, at: 1, entry: { kind: 'propose', payment, note: '' } as const },
+    { by: a.address, at: 2, entry: { kind: 'sign', hash, sig: await signPayment(a, payment) } as const },
+  ];
+  const room = await buildRoom(base);
+  const next = (r: typeof room, who: typeof a) => todo(r.slips[0], safe, r.slips, who.address);
+  expect([next(room, a), next(room, b), next(room, stranger)]).toEqual([undefined, 'sign', undefined]);
+  const full = await buildRoom([...base, { by: b.address, at: 3, entry: { kind: 'sign', hash, sig: await signPayment(b, payment) } }]);
+  expect(next(full, b)).toBe('send');
+});
+
+test('a backup opens only with its password', async () => {
+  const wallet = { key: generatePrivateKey(), rooms: [{ secret: newSecret(), name: 'Team' }] };
+  const file = await makeBackup('correct horse', wallet);
+  expect(file).not.toContain(wallet.key.slice(2));
+  expect(file).not.toContain(wallet.rooms[0].secret);
+  expect(await readBackup(file, 'correct horse')).toEqual(wallet);
+  await expect(readBackup(file, 'wrong horse')).rejects.toThrow('Wrong password');
+  await expect(readBackup('{}', 'x')).rejects.toThrow('not a Hushsign backup');
 });

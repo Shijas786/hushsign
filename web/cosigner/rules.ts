@@ -13,6 +13,6 @@ export const isOurSafe = (room: Room, safe: SafeState, me: Address) =>
 export const toSign = (room: Room, address: Address, safe: SafeState, me: Address): Slip | undefined =>
   room.slips.find((s) => {
     const { state, valid } = slipStatus(s, safe, room.slips);
-    return state === 'waiting' && isAddressEqual(s.payment.safe, address) && !s.payment.pays && BigInt(s.payment.value) <= ALLOWANCE &&
+    return state === 'waiting' && isAddressEqual(s.payment.safe, address) && !s.payment.pays && !s.payment.token && BigInt(s.payment.value) <= ALLOWANCE &&
       valid.some((v) => isAddressEqual(v.by, room.opener!)) && !valid.some((v) => isAddressEqual(v.by, me));
   });

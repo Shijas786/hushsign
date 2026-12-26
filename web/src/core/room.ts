@@ -1,6 +1,6 @@
 import { getAddress, isAddress, isAddressEqual, isHash, isHex, verifyMessage, type Address, type Hex } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';
-import { BATCH, MAX_PAYEES, paymentHash, safeTypedData, signedBy, type Payment } from './safe';
+import { BATCH, isUsdt, MAX_PAYEES, paymentHash, safeTypedData, signedBy, type Payment } from './safe';
 
 export type Entry =
   | { kind: 'open' }
@@ -45,7 +45,7 @@ function wellFormed(e: Entry): boolean {
     case 'propose': {
       const p = e.payment;
       return typeof e.note === 'string' && isAddress(p?.safe) && isAddress(p.to) &&
-        amount(p.value) && Number.isSafeInteger(p.nonce) && p.nonce >= 0 && goodList(p);
+        amount(p.value) && Number.isSafeInteger(p.nonce) && p.nonce >= 0 && (p.token === undefined || isUsdt(p.token)) && goodList(p);
     }
     case 'sign': return isHash(e.hash) && isHex(e.sig) && e.sig.length === 132;
     case 'refuse': return isHash(e.hash);
@@ -106,7 +106,7 @@ export async function buildRoom(all: Signed[]): Promise<Room> {
 
 export const signPayment = (me: PrivateKeyAccount, p: Payment) => me.signTypedData(safeTypedData(p) as never);
 
-export type SafeState = { owners: Address[]; threshold: number; nonce: number; balance: bigint };
+export type SafeState = { owners: Address[]; threshold: number; nonce: number; balance: bigint; usdt?: bigint };
 
 /**
  * Replays who claimed a payment number, in mailbox order, so every signer gets the same answer.
@@ -143,6 +143,9 @@ export function nextNonce(safe: SafeState, slips: Slip[]) {
   return n;
 }
 
+/** What the Safe holds in the currency of this payment. */
+export const funds = (safe: SafeState, p: { token?: Address }) => (p.token ? safe.usdt ?? 0n : safe.balance);
+
 export type SlipState = 'waiting' | 'ready' | 'queued' | 'paid' | 'closed' | 'refused' | 'replaced';
 
 /** Only current owners count: anyone with the invite can post, but the Safe decides who signs. */
@@ -157,4 +160,13 @@ export function slipStatus(slip: Slip, safe: SafeState, slips: Slip[]): { state:
     return valid.length >= safe.threshold ? 'ready' : 'waiting';
   };
   return { state: state(), valid, refused: holder === slip ? refused : [] };
+}
+
+/** What this person can do next with a slip, if anything. */
+export function todo(slip: Slip, safe: SafeState, slips: Slip[], me: Address): 'sign' | 'send' | undefined {
+  if (!has(safe.owners, me)) return undefined;
+  const { state, valid, refused } = slipStatus(slip, safe, slips);
+  if (state === 'ready') return 'send';
+  const open = state === 'waiting' || (state === 'queued' && valid.length < safe.threshold);
+  return open && !has(valid.map((s) => s.by), me) && !has(refused, me) ? 'sign' : undefined;
 }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowUpRight, Check, Fingerprint, Globe, ShieldCheck } from 'lucide-react';
 import { formatEther, type Hex } from 'viem';
 import { exitIp, homeIp, tryBypass, type Call } from './core/net';
+import { unit } from './core/safe';
 import { verifyPayment, type Proof } from './core/verify';
 import { Act, Chain, Copy, Payees, scan, useNet } from './ui';
 import './records.css';
@@ -82,13 +83,13 @@ export function Routing() {
 function Receipt({proof, tx}: {proof: Proof; tx: string}) {
   return <section className="paper receipt" id="proof" role="status">
     <h2><ShieldCheck />Payment verified</h2>
-    <h3>{formatEther(proof.value)} BNB</h3>
+    <h3>{formatEther(proof.value)} {unit(proof)}</h3>
     <dl>
       {!proof.pays && <><dt>Recipient</dt><dd><code>{proof.to}</code><Copy value={proof.to}/></dd></>}
       <dt>Safe</dt><dd><code>{proof.safe}</code><Copy value={proof.safe}/></dd>
       <dt>Block</dt><dd><a href={scan('tx', tx)} rel="noreferrer" target="_blank">{proof.block.toString()} <ArrowUpRight size={15}/></a></dd>
     </dl>
-    {proof.pays && <Payees list={proof.pays}/>}
+    {proof.pays && <Payees payment={proof}/>}
     <div className="tear"/>
     <b>{proof.signers.length} valid signatures</b> · {proof.threshold} of {proof.owners.length} required
     {proof.signers.map((a) => <div className="row signer" key={a}><Check size={16}/><code>{a}</code></div>)}
@@ -112,7 +113,7 @@ export function Verify({initial}: {initial: string}) {
           setChecking(true);
           try { setProof(await verifyPayment(tx as Hex)); } finally { setChecking(false); }
         }}><Fingerprint />Check on BNB Chain</Act>
-        <p className="hint">For BNB payments and payrolls from Safe 1.4.1 on BSC testnet. Signatures are checked against the owners and approval rule at the payment block.</p>
+        <p className="hint">For BNB and USDT payments and payrolls from Safe 1.4.1 on BSC testnet. Signatures are checked against the owners and approval rule at the payment block.</p>
       </div>
       {proof ? <Receipt proof={proof} tx={tx}/> : <div className="paper blank">
         <Fingerprint size={50} strokeWidth={1.2} />

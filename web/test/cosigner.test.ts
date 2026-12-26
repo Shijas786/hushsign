@@ -2,14 +2,14 @@ import { expect, test } from 'vitest';
 import { privateKeyToAccount } from 'viem/accounts';
 import { ALLOWANCE, isOurSafe, toSign } from '../cosigner/rules';
 import { buildRoom, signPayment } from '../src/core/room';
-import { paymentHash, type Payment } from '../src/core/safe';
+import { paymentHash, USDT, type Payment } from '../src/core/safe';
 
 const [visitor, ours, other] = ['1', '2', '3'].map((n) => privateKeyToAccount(`0x${n.repeat(64)}`));
 const wallet = '0x00000000000000000000000000000000000000aa';
 const safe = { owners: [visitor.address, ours.address], threshold: 2, nonce: 0, balance: ALLOWANCE };
 
-async function room(value: bigint, signer = visitor, to = wallet as Payment['safe']) {
-  const payment: Payment = { safe: to, to: other.address, value: value.toString(), nonce: 0 };
+async function room(value: bigint, signer = visitor, to = wallet as Payment['safe'], token?: Payment['token']) {
+  const payment: Payment = { safe: to, to: other.address, value: value.toString(), nonce: 0, token };
   return buildRoom([
     { by: visitor.address, at: 1, entry: { kind: 'open' } },
     { by: visitor.address, at: 2, entry: { kind: 'propose', payment, note: '' } },
@@ -20,6 +20,7 @@ async function room(value: bigint, signer = visitor, to = wallet as Payment['saf
 test('our signer approves only a small payment the visitor signed first', async () => {
   expect(toSign(await room(ALLOWANCE), wallet, safe, ours.address)).toBeDefined();
   expect(toSign(await room(ALLOWANCE + 1n), wallet, safe, ours.address)).toBeUndefined();
+  expect(toSign(await room(ALLOWANCE, visitor, wallet, USDT), wallet, safe, ours.address)).toBeUndefined();
   expect(toSign(await room(ALLOWANCE, other), wallet, safe, ours.address)).toBeUndefined();
   expect(toSign(await room(ALLOWANCE, ours), wallet, safe, ours.address)).toBeUndefined();
   expect(toSign(await room(ALLOWANCE, visitor, other.address), wallet, safe, ours.address)).toBeUndefined();

@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatEther, isAddress, isAddressEqual } from 'viem';
 import { QRCodeSVG } from 'qrcode.react';
-import { ArrowRight, LockKeyhole, Mail, Plus, RefreshCw, Users, Wallet, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, Download, LockKeyhole, Mail, Plus, RefreshCw, Users, Wallet } from 'lucide-react';
 import { saveRoom, savedRooms } from './core/local';
-import { slipStatus } from './core/room';
+import { canNotify, notify } from './core/alerts';
+import { slipStatus, todo } from './core/room';
+import { Backup } from './Backup';
 import { useRoom } from './useRoom';
-import { Act, Chain, Copy, Problem, scan, short, Transit } from './ui';
+import { Act, Chain, Copy, Modal, Problem, scan, short, Transit } from './ui';
 import { NewPayment } from './NewPayment';
 import { PaymentSlip } from './PaymentSlip';
 import { TryRoom } from './TryRoom';
@@ -13,19 +15,6 @@ import wax from './art/wax.webp';
 import './room.css';
 
 export type RoomModel = ReturnType<typeof useRoom>;
-
-function Modal({title, children, close}: {title: string; children: ReactNode; close: () => void}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  return <dialog ref={ref} onCancel={close} aria-labelledby="modal-title">
-    <div className="row spread"><h2 id="modal-title">{title}</h2><button className="icon" aria-label="Close" onClick={close}><X /></button></div>
-    {children}
-  </dialog>;
-}
 
 function Invite() {
   return <div className="invite">
@@ -37,16 +26,54 @@ function Invite() {
   </div>;
 }
 
-function Identity({r}: {r: RoomModel}) {
+function Identity({r, backup}: {r: RoomModel; backup: () => void}) {
   const [balance, setBalance] = useState<bigint>();
   return <section className="wallet">
     <h3><Wallet />Your browser wallet</h3>
     <div className="row"><code id="me">{r.account.address}</code><Copy value={r.account.address} /></div>
-    <p>MegaFuel pays your gas, so this wallet can stay empty. It needs test BNB only when free gas is unavailable. Your key stays in this browser. Clearing site data removes it.</p>
+    <p>MegaFuel pays your gas, so this wallet can stay empty. It needs test BNB only when free gas is unavailable. Your key stays in this browser, so keep a backup: clearing site data removes it.</p>
+    <button id="open-backup" className="secondary" onClick={backup}><Download />Back up wallet</button>
     <Act secondary busy="Reading balance through Nym…" run={async () => setBalance(await r.myBalance())}>
       {balance !== undefined ? <><RefreshCw />{formatEther(balance)} test BNB</> : 'Check gas balance'}
     </Act>
   </section>;
+}
+
+function Fund({safe, refresh}: {safe: string; refresh: () => Promise<void>}) {
+  return <section id="fund">
+    <h3>Add test funds</h3>
+    <p>This Safe is empty. Test BNB and test USDT are free and have no value.</p>
+    <ol>
+      <li>Copy the message for BNB Chain’s bot.<Copy value={`I would like to get tBNB to my wallet ${safe}`} label="Copy message" /></li>
+      <li>Send it to <a href="https://t.me/bnbchain_official_bot" target="_blank" rel="noreferrer">@bnbchain_official_bot <ArrowUpRight size={14} /></a> on Telegram. For USDT, use the <a href="https://www.bnbchain.org/en/testnet-faucet" target="_blank" rel="noreferrer">BNB Chain faucet <ArrowUpRight size={14} /></a>.</li>
+      <li>Check the balance here.<Act secondary busy="Reading balance through Nym…" run={refresh}>Check balance</Act></li>
+    </ol>
+    <p className="hint">Those sites see your IP address and the Safe’s address.</p>
+  </section>;
+}
+
+/** Shows waiting payments in the tab title, and as a notification when the tab is in the background. */
+function useAlerts(r: RoomModel) {
+  const known = useRef<Set<string>>(undefined);
+  const waiting = !r.safe ? undefined : r.room.slips.flatMap((s) => {
+    const next = todo(s, r.safe!, r.room.slips, r.account.address);
+    return next ? [`${next} ${s.hash}`] : [];
+  });
+  const key = waiting?.join();
+  useEffect(() => {
+    if (!waiting) return;
+    document.title = waiting.length ? `(${waiting.length}) Hushsign` : 'Hushsign';
+    const fresh = known.current && waiting.find((w) => !known.current!.has(w));
+    known.current = new Set([...(known.current ?? []), ...waiting]);
+    if (fresh && document.hidden) notify(fresh.startsWith('sign') ? 'sign' : 'send');
+  }, [key]);
+  useEffect(() => () => { document.title = 'Hushsign'; }, []);
+}
+
+function Alerts() {
+  const [ask, setAsk] = useState(canNotify);
+  return ask ? <button id="alerts" className="secondary" onClick={() => Notification.requestPermission().then(() => setAsk(false))}>
+    <Bell />Alert me</button> : null;
 }
 
 function Signers({r}: {r: RoomModel}) {
@@ -134,7 +161,8 @@ function Ledger({r}: {r: RoomModel}) {
 
 export function RoomPage({secret}: {secret: string}) {
   const r = useRoom(secret);
-  const [modal, setModal] = useState<'invite' | 'payment'>();
+  useAlerts(r);
+  const [modal, setModal] = useState<'invite' | 'payment' | 'backup'>();
   const [ledger, setLedger] = useState(0);
   const trial = savedRooms().find((item) => item.secret === secret)?.trial;
   const close = () => setModal(undefined);
@@ -155,6 +183,7 @@ export function RoomPage({secret}: {secret: string}) {
       <div><Chain /><h1>Signing room</h1></div>
       <div className="row">
         {!trial && (mine || r.address) && <button className="secondary" onClick={() => setModal('invite')}><Mail />Invite signers</button>}
+        {!trial && owner && <Alerts />}
         {!trial && owner && <button id="new-payment" onClick={() => setModal('payment')}><Plus />New payment</button>}
       </div>
     </div>
@@ -166,17 +195,19 @@ export function RoomPage({secret}: {secret: string}) {
           <div className="row spread"><span className="eyebrow">Safe balance</span>
             <Act secondary busy="Refreshing…" run={r.refresh}><RefreshCw /><span className="sr">Refresh Safe</span></Act></div>
           <h2>{r.safe ? formatEther(r.safe.balance) : '…'} <small>test BNB</small></h2>
+          {r.safe && <p id="usdt-balance"><b>{formatEther(r.safe.usdt ?? 0n)}</b> test USDT</p>}
           <div className="row"><a id="safe" rel="noreferrer" target="_blank" href={scan('address',r.address)}>{r.address}</a><Copy value={r.address}/></div>
         </section>}
+        {!trial && r.safe && !r.safe.balance && !r.safe.usdt && <Fund safe={r.address!} refresh={r.refresh} />}
         {!!r.room.members.length && <Signers r={r} />}
-        <Identity r={r}/>
+        <Identity r={r} backup={() => setModal('backup')}/>
       </aside>
       {trial ? <div><TryRoom r={r} secret={secret} />{r.safe && !!r.room.slips.length && <Ledger r={r} />}</div>
         : r.address ? (r.safe ? <Ledger key={ledger} r={r}/> : <Transit stage="Reading Safe through Nym…" />) : <Setup r={r} />}
     </div>
     {r.safe && !owner && <p className="hint">This browser isn’t a Safe owner. You can read requests but can’t sign.</p>}
-    {modal && <Modal title={modal === 'invite' ? 'Invite signers' : 'New payment'} close={close}>
-      {modal === 'invite' ? <Invite /> : <NewPayment r={r} done={() => { setLedger(ledger + 1); close(); }} />}
+    {modal && <Modal title={{ invite: 'Invite signers', payment: 'New payment', backup: 'Wallet backup' }[modal]} close={close}>
+      {modal === 'invite' ? <Invite /> : modal === 'backup' ? <Backup /> : <NewPayment r={r} done={() => { setLedger(ledger + 1); close(); }} />}
     </Modal>}
   </main>;
 }

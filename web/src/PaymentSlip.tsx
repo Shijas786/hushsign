@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { formatEther, isAddressEqual, type Address, type Hex } from 'viem';
 import { ArrowUpRight, Check, Feather, LockKeyhole, Send } from 'lucide-react';
-import { type Slip, type SlipState } from './core/room';
+import { todo, type Slip, type SlipState } from './core/room';
+import { freePayees, unit } from './core/safe';
 import { confirmsSlip } from './core/verify';
 import type { RoomModel } from './RoomPage';
 import { Act, Copy, Payees, Problem, scan, short, Transit } from './ui';
@@ -52,8 +53,8 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
   const [busy, setBusy] = useState(false);
   const mine = r.account.address;
   const signed = valid.some((s) => s.by === mine);
-  const canSign = owners.includes(mine) && !signed && !refused.includes(mine)
-    && (state === 'waiting' || (state === 'queued' && valid.length < threshold));
+  const canSign = todo(slip, r.safe!, r.room.slips, mine) === 'sign';
+  const free = (payment.pays?.length ?? 1) <= freePayees(payment.token);
   const matches = isAddressEqual(payment.safe, r.address!);
   const act = (action: RoomModel['sign']) => async (stage: (text: string) => void) => {
     setBusy(true);
@@ -66,10 +67,10 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
     </div>
     <div className="amount">
       <span className="eyebrow">Pay from Safe{payment.pays && ` · ${payment.pays.length} people`}</span>
-      <h3>{formatEther(BigInt(payment.value))} <small>BNB</small></h3>
+      <h3>{formatEther(BigInt(payment.value))} <small>{unit(payment)}</small></h3>
       {tx && <span className="stamp">Paid</span>}
     </div>
-    {payment.pays ? <Payees list={payment.pays} />
+    {payment.pays ? <Payees payment={payment} />
       : <div className="particulars"><span>Recipient</span><div className="row"><code>{payment.to}</code><Copy value={payment.to}/></div></div>}
     {note && <div className="particulars"><span>Private note</span><b><LockKeyhole size={14}/> {note}</b></div>}
     <div className="tear" />
@@ -96,7 +97,7 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
         {state === 'waiting' && signed && <p className="hint"><Check />You signed. Waiting for the other signers.</p>}
         {state === 'ready' && <>
           <Act id="pay" busy="Checking the Safe…" run={(stage) => r.pay(slip, stage)}><Send />Send payment</Act>
-          <p className="hint">MegaFuel pays the gas.</p>
+          <p className="hint">{free ? 'MegaFuel pays the gas.' : 'This list may be too long for free gas. If so, the browser wallet that sends it pays, and needs a little test BNB.'}</p>
         </>}
         {state === 'paid' && (tx ? <>
           <a data-tx target="_blank" rel="noreferrer" href={scan('tx', tx)}>View on BscScan <ArrowUpRight size={16}/></a>
