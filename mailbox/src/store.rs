@@ -7,7 +7,7 @@ const MAX_PER_ROOM: i64 = 500;
 const KEEP_SECS: i64 = 30 * 24 * 3600;
 const MAX_TOTAL: i64 = 400 * 1024 * 1024;
 const PAGE_BYTES: usize = 24 * 1024;
-/// Our second signer pays the gas for each visitor, so visits are limited.
+/// Our second signer funds a Safe for each visitor, so visits are limited.
 const TRIES_PER_HOUR: i64 = 15;
 const TRIES_PER_DAY: i64 = 40;
 
@@ -34,7 +34,7 @@ impl Store {
                data TEXT NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch()), UNIQUE(room, id));
              CREATE TABLE IF NOT EXISTS tries(
                secret TEXT PRIMARY KEY, at INTEGER NOT NULL DEFAULT (unixepoch()),
-               gas INTEGER NOT NULL DEFAULT 0, fund INTEGER NOT NULL DEFAULT 0);",
+               fund INTEGER NOT NULL DEFAULT 0);",
         )?;
         Ok(Self(db))
     }
@@ -155,10 +155,10 @@ mod tests {
         s.invite(&"a".repeat(43)).unwrap();
         assert!(s.invite("short").is_err());
 
-        s.0.execute("UPDATE tries SET gas = 1, at = at - 90000", []).unwrap();
+        s.0.execute("UPDATE tries SET fund = 1, at = at - 90000", []).unwrap();
         s.invite(&"b".repeat(43)).unwrap();
         s.invite(&"a".repeat(43)).unwrap();
-        let paid: i64 = s.0.query_row("SELECT gas FROM tries WHERE secret = ?1", ["a".repeat(43)], |r| r.get(0)).unwrap();
+        let paid: i64 = s.0.query_row("SELECT fund FROM tries WHERE secret = ?1", ["a".repeat(43)], |r| r.get(0)).unwrap();
         assert_eq!(paid, 1);
     }
 

@@ -1,4 +1,4 @@
-import { createPublicClient, custom, keccak256, type Address, type Hex, type TransactionReceipt } from 'viem';
+import { createPublicClient, custom, keccak256, toHex, type Address, type Hex, type TransactionReceipt } from 'viem';
 import { bscTestnet } from 'viem/chains';
 import type { PrivateKeyAccount } from 'viem/accounts';
 import { askChain, type RpcResult } from './net';
@@ -8,6 +8,7 @@ import type { SafeState } from './room';
 const NAMES: Record<string, string> = {
   eth_call: 'Read the Safe', eth_getBalance: 'Read a balance', eth_estimateGas: 'Estimate gas',
   eth_sendRawTransaction: 'Send a transaction to BNB Chain', eth_getTransactionReceipt: 'Check a transaction',
+  pm_isSponsorable: 'Ask MegaFuel to pay the gas', pm_sendRawTransaction: 'Send a gas-free transaction',
 };
 type Queued = { method: string; params: unknown[]; done: (r: RpcResult) => void; fail: (e: unknown) => void };
 let queue: Queued[] = [];
@@ -24,19 +25,16 @@ function flush() {
   }
 }
 
-export const client = createPublicClient({
-  chain: bscTestnet,
-  transport: custom({
-    async request({ method, params }) {
-      const r = await new Promise<RpcResult>((done, fail) => {
-        if (!queue.length) setTimeout(flush, 5);
-        queue.push({ method, params: params ?? [], done, fail });
-      });
-      if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
-      return r.result;
-    },
-  }, { retryCount: 0 }),
-});
+async function request({ method, params }: { method: string; params?: unknown[] }) {
+  const r = await new Promise<RpcResult>((done, fail) => {
+    if (!queue.length) setTimeout(flush, 5);
+    queue.push({ method, params: params ?? [], done, fail });
+  });
+  if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
+  return r.result;
+}
+
+export const client = createPublicClient({ chain: bscTestnet, transport: custom({ request }, { retryCount: 0 }) });
 
 export async function readSafe(safe: Address): Promise<SafeState> {
   const at = { address: safe, abi: safeAbi } as const;
@@ -51,6 +49,10 @@ export async function readSafe(safe: Address): Promise<SafeState> {
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Free gas is optional: if MegaFuel says no or is down, the browser wallet pays as usual. */
+const isFree = (tx: object) => request({ method: 'pm_isSponsorable', params: [tx] })
+  .then((r) => (r as { sponsorable?: boolean } | null)?.sponsorable === true, () => false);
+
 /** Signs in the page, so only the finished transaction leaves the browser. */
 export async function send(me: PrivateKeyAccount, call: { to: Address; data?: Hex; value?: bigint }): Promise<TransactionReceipt> {
   const [nonce, gasPrice, gas] = await Promise.all([
@@ -58,12 +60,17 @@ export async function send(me: PrivateKeyAccount, call: { to: Address; data?: He
     client.getGasPrice(),
     client.estimateGas({ account: me.address, ...call }),
   ]);
+  const limit = (gas * 12n) / 10n;
+  const free = await isFree({
+    from: me.address, to: call.to, data: call.data ?? '0x', value: toHex(call.value ?? 0n), gas: toHex(limit),
+  });
   const raw = await me.signTransaction({
-    ...call, chainId: bscTestnet.id, nonce, gasPrice, gas: (gas * 12n) / 10n, type: 'legacy',
+    ...call, chainId: bscTestnet.id, nonce, gasPrice: free ? 0n : gasPrice, gas: limit, type: 'legacy',
   });
   const hash = keccak256(raw);
   try {
-    await client.sendRawTransaction({ serializedTransaction: raw });
+    if (free) await request({ method: 'pm_sendRawTransaction', params: [raw] });
+    else await client.sendRawTransaction({ serializedTransaction: raw });
   } catch (e) {
     // A resent message can reach the chain twice; the second copy is refused but the first counts.
     if (!(await client.getTransaction({ hash }).catch(() => null))) throw e;

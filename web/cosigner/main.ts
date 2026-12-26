@@ -10,8 +10,7 @@ import { ALLOWANCE, isOurSafe, toSign } from './rules';
 /** The second signer for visitors who try Hushsign alone. It reads only the rooms they hand to it. */
 const NODES = (process.env.BSC_NODES ?? 'https://bsc-testnet-rpc.publicnode.com,https://data-seed-prebsc-1-s1.bnbchain.org:8545').split(',');
 const VISIT_SECS = 30 * 60;
-const VISIT_GAS = 500_000n;
-const MAX_GAS_GIFT = parseEther('0.0001');
+const LOW = parseEther('0.0001');
 
 const me = privateKeyToAccount(process.env.COSIGNER_KEY as Hex);
 const chain = createWalletClient({ account: me, chain: bscTestnet, transport: fallback(NODES.map((n) => http(n))) }).extend(publicActions);
@@ -27,14 +26,14 @@ const post = async (k: RoomKeys, entry: Entry) => {
 };
 
 /**
- * Each gift is recorded before it is sent, so a restart can never pay twice.
+ * The Safe's balance is recorded before it is sent, so a restart can never pay twice.
  * A failed broadcast repeats the same signed transaction, which can only land once.
  */
-async function give(secret: string, gift: 'gas' | 'fund', to: Address, value: bigint) {
-  if (!db.prepare(`SELECT 1 FROM tries WHERE secret = ? AND ${gift} = 0`).get(secret)) return;
+async function fund(secret: string, to: Address) {
+  if (!db.prepare('SELECT 1 FROM tries WHERE secret = ? AND fund = 0').get(secret)) return;
   const serializedTransaction = await chain.signTransaction(
-    await chain.prepareTransactionRequest({ to, value, type: 'legacy' }));
-  db.prepare(`UPDATE tries SET ${gift} = 1 WHERE secret = ?`).run(secret);
+    await chain.prepareTransactionRequest({ to, value: ALLOWANCE, type: 'legacy' }));
+  db.prepare('UPDATE tries SET fund = 1 WHERE secret = ?').run(secret);
   for (let tries = 1; ; tries++) {
     try {
       await chain.sendRawTransaction({ serializedTransaction });
@@ -73,17 +72,15 @@ async function serve(secret: string) {
   }
   const room = await buildRoom(v.log);
   if (!room.opener || !room.members.some((m) => m.address === room.opener)) return;
-  const gas = (await chain.getGasPrice()) * VISIT_GAS;
   if (!room.members.some((m) => m.address === me.address)) {
-    if ((await chain.getBalance({ address: me.address })) < 2n * MAX_GAS_GIFT) throw new Error('our signer is out of test BNB');
+    if ((await chain.getBalance({ address: me.address })) < LOW) throw new Error('our signer is out of test BNB');
     await post(v.keys, { kind: 'join', name: 'Hushsign' });
   }
-  await give(secret, 'gas', room.opener, gas < MAX_GAS_GIFT ? gas : MAX_GAS_GIFT);
   const address = room.safes[0];
   if (!address) return;
   const safe = await readSafe(address);
   if (!safe || !isOurSafe(room, safe, me.address)) return;
-  await give(secret, 'fund', address, ALLOWANCE);
+  await fund(secret, address);
   const slip = toSign(room, address, safe, me.address);
   if (slip) await post(v.keys, { kind: 'sign', hash: slip.hash, sig: await signPayment(me, slip.payment) });
 }

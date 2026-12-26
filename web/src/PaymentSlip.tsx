@@ -95,7 +95,7 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
         {state === 'waiting' && signed && <p className="hint"><Check />You signed. Waiting for the other signers.</p>}
         {state === 'ready' && <>
           <Act id="pay" busy="Checking the Safe…" run={(stage) => r.pay(slip, stage)}><Send />Send payment</Act>
-          <p className="hint">Your browser wallet pays gas.</p>
+          <p className="hint">MegaFuel pays the gas.</p>
         </>}
         {state === 'paid' && (tx ? <>
           <a data-tx target="_blank" rel="noreferrer" href={scan('tx', tx)}>View on BscScan <ArrowUpRight size={16}/></a>

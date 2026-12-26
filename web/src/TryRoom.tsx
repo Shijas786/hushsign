@@ -10,7 +10,6 @@ import './try.css';
 const steps = [
   { key: 'join', label: 'You join the room', doing: 'Sending your name through Nym…' },
   { key: 'signer', label: 'Our signer joins', doing: 'Waiting for our signer…' },
-  { key: 'gas', label: 'You get test BNB for gas', doing: 'Waiting for test BNB…' },
   { key: 'safe', label: 'You create a 2 of 2 Safe', doing: 'Creating the Safe through Nym…' },
   { key: 'fund', label: 'Our signer funds the Safe', doing: 'Waiting for the Safe balance…' },
   { key: 'slip', label: 'Your payment slip is written', doing: 'Sealing the slip…' },
@@ -28,7 +27,6 @@ const until = async (ready: () => boolean | Promise<boolean>, live: () => boolea
 export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
   const now = useRef(r);
   now.current = r;
-  const [gas, setGas] = useState(false);
   const [stage, setStage] = useState('');
   const [problem, setProblem] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -41,7 +39,7 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
   const step = slip ? undefined
     : !members.some((m) => isAddressEqual(m.address, me)) ? 'join'
     : !signer ? 'signer'
-    : !r.address ? (gas ? 'safe' : 'gas')
+    : !r.address ? 'safe'
     : !r.safe?.balance ? 'fund' : 'slip';
 
   const write = (say: (text: string) => void) =>
@@ -59,10 +57,6 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
     const run = {
       join: () => now.current.join('Visitor', say),
       signer: () => until(() => false, alive),
-      gas: async () => {
-        await until(async () => (await now.current.myBalance()) > 0n, alive);
-        if (live) setGas(true);
-      },
       safe: () => now.current.createSafe(2, say),
       fund: () => until(async () => { await now.current.refresh(); return Boolean(now.current.safe?.balance); }, alive),
       slip: () => write(say),

@@ -22,7 +22,7 @@ A team wallet needs several people to approve each payment. Those approvals usua
 
 ## Try it alone
 
-**Try it now** opens a room with our automated second signer. It sends a little test BNB for gas, funds a 2 of 2 Safe, and approves one small payment after you sign it. You then send the payment to BSC testnet.
+**Try it now** opens a room with our automated second signer. It funds a 2 of 2 Safe and approves one small payment after you sign it. You then send the payment to BSC testnet.
 
 To do this, the page gives our signer that room's key, so our service can read that room. It never receives the key of a room you open with your team.
 
@@ -45,6 +45,8 @@ cd web && npm install
 echo "VITE_MAILBOX=<that address>" > .env.local
 npm run dev
 ```
+
+To pay gas for signers with [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain/developers/paymaster/overview/), create a private policy on BSC testnet that allows only `createProxyWithNonce` and `execTransaction`, then give the mailbox `MEGAFUEL_KEY` and `MEGAFUEL_POLICY`. Without them, the browser wallet pays.
 
 For **Try it now**, also run `npm run cosigner` in `web`, then start `node dist-cosigner/cosigner.mjs` (Node 22). Give it and the mailbox the same `DATA_DIR` and a funded BSC testnet key in `COSIGNER_KEY`. The included `Dockerfile` runs both.
 

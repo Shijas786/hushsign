@@ -17,6 +17,8 @@ const ALLOWED: &[&str] = &[
     "eth_getTransactionCount",
     "eth_getTransactionReceipt",
     "eth_sendRawTransaction",
+    "pm_isSponsorable",
+    "pm_sendRawTransaction",
 ];
 const MAX_CALLS: usize = 8;
 const MAX_REPLY: usize = 48 * 1024;
@@ -25,6 +27,14 @@ const MAX_REPLY: usize = 48 * 1024;
 pub struct Relay {
     http: reqwest::Client,
     nodes: Vec<String>,
+    fuel: Option<Fuel>,
+}
+
+/// MegaFuel pays the gas for calls our policy allows. The key stays on this server.
+#[derive(Clone)]
+pub struct Fuel {
+    pub url: String,
+    pub policy: String,
 }
 
 pub fn check(calls: &[Value]) -> Result<()> {
@@ -37,9 +47,9 @@ pub fn check(calls: &[Value]) -> Result<()> {
 }
 
 impl Relay {
-    pub fn new(nodes: Vec<String>) -> Result<Self> {
+    pub fn new(nodes: Vec<String>, fuel: Option<Fuel>) -> Result<Self> {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(5)).build()?;
-        Ok(Self { http, nodes })
+        Ok(Self { http, nodes, fuel })
     }
 
     /// The address BNB Chain nodes see for every relayed call.
@@ -48,9 +58,39 @@ impl Relay {
         Ok(ip.trim().parse::<std::net::IpAddr>()?.to_string())
     }
 
-    /// Answers in the order the calls were made, trying each node until one responds.
+    async fn sponsor(&self, call: &Value) -> Value {
+        let failed = || json!({ "error": { "code": -32000, "message": "Free gas is not available right now." } });
+        let Some(fuel) = &self.fuel else { return failed() };
+        let method = match call["method"].as_str() {
+            Some("pm_sendRawTransaction") => "eth_sendRawTransaction",
+            _ => "pm_isSponsorable",
+        };
+        let ask = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": call["params"]});
+        let sent = self.http.post(&fuel.url).header("X-MegaFuel-Policy-Uuid", &fuel.policy).json(&ask).send().await;
+        let Ok(res) = sent else { return failed() };
+        let Ok(r) = res.json::<Value>().await else { return failed() };
+        match (r.get("error"), r.get("result")) {
+            (Some(e), _) => json!({ "error": e }),
+            (_, Some(v)) => json!({ "result": v }),
+            _ => failed(),
+        }
+    }
+
+    /// Answers in the order the calls were made.
     pub async fn run(&self, calls: Vec<Value>) -> Result<Vec<Value>> {
         check(&calls)?;
+        let sponsored = |c: &Value| c["method"].as_str().is_some_and(|m| m.starts_with("pm_"));
+        let plain: Vec<Value> = calls.iter().filter(|c| !sponsored(c)).cloned().collect();
+        let mut answers = if plain.is_empty() { vec![] } else { self.ask_nodes(&plain).await? }.into_iter();
+        let mut out = Vec::new();
+        for c in &calls {
+            out.push(if sponsored(c) { self.sponsor(c).await } else { answers.next().unwrap_or_default() });
+        }
+        Ok(out)
+    }
+
+    /// Tries each node until one responds.
+    async fn ask_nodes(&self, calls: &[Value]) -> Result<Vec<Value>> {
         let batch: Vec<Value> = calls
             .iter()
             .enumerate()

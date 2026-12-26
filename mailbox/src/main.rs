@@ -4,7 +4,7 @@ mod wire;
 
 use anyhow::Result;
 use nym_sdk::mixnet::{MixnetClientBuilder, MixnetMessageSender, Recipient, StoragePaths};
-use relay::Relay;
+use relay::{Fuel, Relay};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{path::Path, str::FromStr, sync::Arc};
@@ -51,7 +51,13 @@ async fn main() -> Result<()> {
     let cosigner = std::env::var("COSIGNER_KEY").is_ok();
     let store = Store::open(&format!("{dir}/mailbox.db"))?;
     let nodes = std::env::var("BSC_NODES").unwrap_or_else(|_| NODES.into());
-    let relay = Relay::new(nodes.split(',').map(str::to_owned).collect())?;
+    let fuel = match (std::env::var("MEGAFUEL_KEY"), std::env::var("MEGAFUEL_POLICY")) {
+        (Ok(key), Ok(policy)) => {
+            Some(Fuel { url: format!("https://open-platform-ap.nodereal.io/{key}/megafuel-testnet/97"), policy })
+        }
+        _ => None,
+    };
+    let relay = Relay::new(nodes.split(',').map(str::to_owned).collect(), fuel)?;
     let slots = Arc::new(Semaphore::new(MAX_RELAYS));
 
     let paths = StoragePaths::new_from_dir(Path::new(&dir).join("nym"))?;

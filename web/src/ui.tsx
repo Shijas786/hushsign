@@ -32,7 +32,7 @@ export function Copy({value, label}: {value: string; label?: string}) {
 
 export function Problem({message}: {message: string}) {
   const reason = /insufficient funds|exceeds the balance|not enough funds/i.test(message)
-    ? 'Not enough test BNB for gas. Fund your browser wallet and try again.'
+    ? 'Free gas is unavailable and your browser wallet has no test BNB. Try again later, or fund the wallet.'
     : /did not answer|mailbox/i.test(message)
     ? 'The mailbox isn’t answering through Nym. Nothing went direct. Check the room before trying again.'
     : /did not connect|gateway/i.test(message)

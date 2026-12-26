@@ -41,7 +41,7 @@ function Identity({r}: {r: RoomModel}) {
   return <section className="wallet">
     <h3><Wallet />Your browser wallet</h3>
     <div className="row"><code id="me">{r.account.address}</code><Copy value={r.account.address} /></div>
-    <p>Fund this address with test BNB for gas. Your key stays in this browser. Clearing site data removes it.</p>
+    <p>MegaFuel pays your gas, so this wallet can stay empty. It needs test BNB only when free gas is unavailable. Your key stays in this browser. Clearing site data removes it.</p>
     <Act secondary busy="Reading balance through Nym…" run={async () => setBalance(await r.myBalance())}>
       {balance !== undefined ? <><RefreshCw />{formatEther(balance)} test BNB</> : 'Check gas balance'}
     </Act>
@@ -103,7 +103,7 @@ function Setup({r}: {r: RoomModel}) {
         <span className="row"><input disabled={busy} id="need" type="number" min={1} max={members.length} value={need || ''} onChange={(e) => setNeed(+e.target.value)} /> of {members.length} {members.length === 1 ? 'signer' : 'signers'}</span>
       </label>
       {need > members.length && <p>Waiting for {need - members.length} more to join. To sign alone, set approvals to 1.</p>}
-      <p className="hint">Allow about 20 seconds. Your browser wallet pays gas in test BNB.</p>
+      <p className="hint">Allow about 20 seconds. MegaFuel pays the gas.</p>
       <Act id="create" onBusy={setBusy} busy="Checking signers…" disabled={!Number.isInteger(need) || need < 1 || need > members.length} run={(stage) => r.createSafe(need, stage)}>Create Safe <ArrowRight /></Act>
     </>}
   </section>;
