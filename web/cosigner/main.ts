@@ -26,11 +26,26 @@ const post = async (k: RoomKeys, entry: Entry) => {
   db.prepare('INSERT INTO items(room, id, data) VALUES (?, ?, ?)').run(k.id, randomHex(16), await seal(k, await pack(me, k.id, entry)));
 };
 
-/** Each gift is recorded before it is sent, so a restart can never pay twice. */
+/**
+ * Each gift is recorded before it is sent, so a restart can never pay twice.
+ * It is offered again only if its transaction number is still unused, because then at most one of the two can land.
+ */
 async function give(secret: string, gift: 'gas' | 'fund', to: Address, value: bigint) {
-  const { changes } = db.prepare(`UPDATE tries SET ${gift} = 1 WHERE secret = ? AND ${gift} = 0`).run(secret);
-  if (!changes) return;
-  const hash = await chain.sendTransaction({ to, value });
+  const mark = (from: number, sent: number) =>
+    db.prepare(`UPDATE tries SET ${gift} = ? WHERE secret = ? AND ${gift} = ?`).run(sent, secret, from).changes;
+  if (!db.prepare(`SELECT 1 FROM tries WHERE secret = ? AND ${gift} = 0`).get(secret)) return;
+  const count = () => chain.getTransactionCount({ address: me.address, blockTag: 'pending' });
+  const nonce = await count();
+  const serializedTransaction = await chain.signTransaction(
+    await chain.prepareTransactionRequest({ to, value, nonce, type: 'legacy' }));
+  if (!mark(0, 1)) return;
+  let hash: Hex;
+  try {
+    hash = await chain.sendRawTransaction({ serializedTransaction });
+  } catch (e) {
+    if ((await count()) === nonce) mark(1, 0);
+    throw e;
+  }
   await chain.waitForTransactionReceipt({ hash, pollingInterval: 1000 });
 }
 

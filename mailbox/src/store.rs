@@ -67,12 +67,12 @@ impl Store {
     }
 
     /// Hands a visitor's room to our second signer. Asking again for the same room only extends the visit.
+    /// Rows are kept for good, so a room reopened later is never paid twice.
     pub fn invite(&self, secret: &str) -> Result<()> {
         ensure!(
             secret.len() == 43 && secret.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
             "bad room link"
         );
-        self.0.execute("DELETE FROM tries WHERE at < unixepoch() - 86400", [])?;
         let known: i64 =
             self.0.query_row("SELECT count(*) FROM tries WHERE secret = ?1", [secret], |r| r.get(0))?;
         if known > 0 {
@@ -81,7 +81,7 @@ impl Store {
             return Ok(());
         }
         let (day, hour): (i64, i64) = self.0.query_row(
-            "SELECT count(*), count(*) FILTER (WHERE at > unixepoch() - 3600) FROM tries",
+            "SELECT count(*), count(*) FILTER (WHERE at > unixepoch() - 3600) FROM tries WHERE at > unixepoch() - 86400",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -154,6 +154,12 @@ mod tests {
         s.0.execute("UPDATE tries SET at = at - 4000", []).unwrap();
         s.invite(&"a".repeat(43)).unwrap();
         assert!(s.invite("short").is_err());
+
+        s.0.execute("UPDATE tries SET gas = 1, at = at - 90000", []).unwrap();
+        s.invite(&"b".repeat(43)).unwrap();
+        s.invite(&"a".repeat(43)).unwrap();
+        let paid: i64 = s.0.query_row("SELECT gas FROM tries WHERE secret = ?1", ["a".repeat(43)], |r| r.get(0)).unwrap();
+        assert_eq!(paid, 1);
     }
 
     #[test]

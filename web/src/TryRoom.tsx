@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAddressEqual } from 'viem';
-import { Check, Feather, Stamp } from 'lucide-react';
+import { Check, Feather, Stamp, X } from 'lucide-react';
 import { inviteSigner } from './core/net';
 import { slipStatus } from './core/room';
 import type { RoomModel } from './RoomPage';
-import { Problem, Transit } from './ui';
+import { Act, Problem, Transit } from './ui';
 import './try.css';
 
 const steps = [
@@ -35,7 +35,7 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
   const me = r.account.address;
   const { members, slips } = r.room;
   const signer = members.find((m) => !isAddressEqual(m.address, me));
-  const slip = slips[0];
+  const slip = slips[slips.length - 1];
   const status = slip && r.safe && slipStatus(slip, r.safe, slips);
   const paid = status?.state === 'paid';
   const step = slip ? undefined
@@ -43,6 +43,9 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
     : !signer ? 'signer'
     : !r.address ? (gas ? 'safe' : 'gas')
     : !r.safe?.balance ? 'fund' : 'slip';
+
+  const write = (say: (text: string) => void) =>
+    now.current.propose(signer!.address, now.current.safe!.balance, 'My first private approval', say);
 
   useEffect(() => {
     if (!paid) inviteSigner(secret).catch((e: Error) => setProblem(e.message));
@@ -62,7 +65,7 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
       },
       safe: () => now.current.createSafe(2, say),
       fund: () => until(async () => { await now.current.refresh(); return Boolean(now.current.safe?.balance); }, alive),
-      slip: () => now.current.propose(signer!.address, now.current.safe!.balance, 'My first private approval', say),
+      slip: () => write(say),
     }[step];
     setStage('');
     setProblem('');
@@ -71,6 +74,10 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
     // One run per step; the latest room is read through the ref.
   }, [step, attempt]);
 
+  if (status?.state === 'refused') return <div className="guide">
+    <X />You refused this slip, so it can’t be sent.
+    <Act id="rewrite" secondary busy="Sealing the slip…" run={write}>Write it again</Act>
+  </div>;
   if (slip) {
     const signed = status?.valid.some((s) => s.by === me);
     return <p className="guide" role="status">
