@@ -163,5 +163,13 @@ test('a pasted list is read without guessing amounts', () => {
   expect(readList(`Name,Address,Amount\nAna,${x},0.5\n${y}\t2\tBen`)).toEqual([
     { name: 'Ana', to: x, amount: '0.5' }, { name: 'Ben', to: y, amount: '2' }]);
   expect(readList(`Ana, ${x}, 1,000`)![0].amount).toBe('');
+  for (const line of [`Ana,${x},-0,01`, `Ana,${x},0,01`, `${x},1,000`, `Ana\t${x}\t0,01`, `Ana\t${x}\t-5`]) {
+    expect(readList(line)![0].amount).toBe('');
+  }
   expect(readList(x)).toBeNull();
+});
+
+test('a pasted row with a missing or short address is kept, so nobody is left out', () => {
+  expect(readList(`Ana,${a.address},1\nBen,,2\nLena,0x1234,3`)).toEqual([
+    { name: 'Ana', to: a.address, amount: '1' }, { name: 'Ben', to: '', amount: '2' }, { name: 'Lena', to: '0x1234', amount: '3' }]);
 });
