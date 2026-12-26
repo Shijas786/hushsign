@@ -1,7 +1,7 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AlertCircle, Check, Copy as CopyIcon, Mail, Radio } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AlertCircle, Check, Copy as CopyIcon, Mail, Radio, X } from 'lucide-react';
 import { formatEther } from 'viem';
-import type { Payee } from './core/safe';
+import { unit, type Payment } from './core/safe';
 import { netState, watchNet } from './core/net';
 
 export const useNet = () => useSyncExternalStore(watchNet, netState);
@@ -58,9 +58,11 @@ export function Transit({stage}: {stage: string}) {
 }
 
 type Action = { children: ReactNode; run: (stage: (text: string) => void) => Promise<unknown>;
-  onBusy?: (busy: boolean) => void; id?: string; busy?: string; disabled?: boolean; secondary?: boolean };
+  onBusy?: (busy: boolean) => void; id?: string; busy?: string; disabled?: boolean; secondary?: boolean;
+  /** Runs in this browser only, so it does not show the Nym journey. */
+  local?: boolean };
 
-export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym…', disabled, secondary }: Action) {
+export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym…', disabled, secondary, local }: Action) {
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
   return <div className="action">
@@ -70,14 +72,28 @@ export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym�
       setError('');
       try { await run(setStage); } catch (e) { setError((e as Error).message); } finally { setStage(''); onBusy?.(false); }
     }}>{stage ? <Radio className="pulse" /> : null}{children}</button>
-    {stage && <Transit stage={stage} />}
+    {stage && (local ? <p role="status">{stage}</p> : <Transit stage={stage} />)}
     {error && <Problem message={error} />}
   </div>;
 }
 
-export function Payees({list}: {list: Payee[]}) {
+export function Payees({payment}: {payment: Pick<Payment, 'pays' | 'token'>}) {
+  const list = payment.pays ?? [];
   return <ol className="payees" aria-label={`${list.length} people paid`}>{list.map((p) => <li key={p.to}>
     <span>{p.name && <b>{p.name.slice(0, 24)}</b>}<code>{p.to}</code></span>
-    <span>{formatEther(BigInt(p.value))} BNB</span>
+    <span>{formatEther(BigInt(p.value))} {unit(payment)}</span>
   </li>)}</ol>;
+}
+
+export function Modal({title, children, close}: {title: string; children: ReactNode; close: () => void}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} onCancel={close} aria-labelledby="modal-title">
+    <div className="row spread"><h2 id="modal-title">{title}</h2><button className="icon" aria-label="Close" onClick={close}><X /></button></div>
+    {children}
+  </dialog>;
 }

@@ -3,14 +3,26 @@ import type { Address, Hex } from 'viem';
 import { client, readSafe, send } from './core/chain';
 import { me, savedRooms } from './core/local';
 import { mailGet, mailPut } from './core/net';
-import { buildRoom, emptyRoom, nextNonce, pack, signPayment, slipStatus, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
-import { createdSafe, createSafeCall, executeCall, paymentHash, paying, type Payee } from './core/safe';
+import { buildRoom, emptyRoom, funds, nextNonce, pack, signPayment, slipStatus, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
+import { createdSafe, createSafeCall, executeCall, paymentHash, paying, unit, type Payee } from './core/safe';
 import { open, randomHex, roomKeys, seal, type RoomKeys } from './core/seal';
 import { knownSafe } from './core/verify';
 
 const POLL = 5000;
 type Stage = (text: string) => void;
 type Entries = NonNullable<Awaited<ReturnType<typeof unpack>>>[];
+
+async function fetchNew(k: RoomKeys, after: number) {
+  const out: { seq: number; entry: Entries[number] | null }[] = [];
+  for (;;) {
+    const r = await mailGet(k.id, out.at(-1)?.seq ?? after);
+    for (const { seq, data } of r.items ?? []) {
+      const text = await open(k, data).catch(() => '');
+      out.push({ seq, entry: text ? await unpack(k.id, text) : null });
+    }
+    if (!r.more || !r.items?.length) return out;
+  }
+}
 
 export function useRoom(secret: string) {
   const account = useMemo(me, []);
@@ -29,20 +41,12 @@ export function useRoom(secret: string) {
   const collect = useCallback(() => {
     turn.current = turn.current.catch(() => {}).then(async () => {
       const k = await (keys.current ??= roomKeys(secret));
-      let more = true;
-      let fresh = false;
-      while (more) {
-        const r = await mailGet(k.id, seen.current);
-        for (const item of r.items ?? []) {
-          const text = await open(k, item.data).catch(() => '');
-          const entry = text && (await unpack(k.id, text));
-          if (entry) log.current.push(entry);
-          seen.current = Math.max(seen.current, item.seq);
-          fresh = true;
-        }
-        more = Boolean(r.more && r.items?.length);
+      const items = await fetchNew(k, seen.current);
+      for (const { seq, entry } of items) {
+        if (entry) log.current.push(entry);
+        seen.current = Math.max(seen.current, seq);
       }
-      if (fresh) setRoom((latest.current = await buildRoom(log.current)));
+      if (items.length) setRoom((latest.current = await buildRoom(log.current)));
     });
     return turn.current;
   }, [secret]);
@@ -110,14 +114,14 @@ export function useRoom(secret: string) {
       await post({ kind: 'safe', safe: made }, stage);
       return made;
     },
-    propose: async (payees: Payee[], note: string, stage?: Stage) => {
+    propose: async (payees: Payee[], note: string, stage?: Stage, token?: Address) => {
       if (!address) throw new Error('Open a Safe first.');
-      const order = paying(payees);
+      const order = paying(payees, token);
       // If someone else's slip reached the mailbox first with the same number, take the next one.
       for (let i = 0; i < 5; i++) {
         const [s] = await Promise.all([readSafe(address), collect()]);
         setSafe(s);
-        if (BigInt(order.value) > s.balance) throw new Error('Not enough test BNB. Fund the Safe and try again.');
+        if (BigInt(order.value) > funds(s, order)) throw new Error(`Not enough test ${unit(order)}. Fund the Safe and try again.`);
         const payment = { safe: address, ...order, nonce: nextNonce(s, latest.current.slips) };
         await post({ kind: 'propose', note, payment }, stage);
         const mine = latest.current.slips.find((x) => x.hash === paymentHash(payment));
@@ -133,7 +137,7 @@ export function useRoom(secret: string) {
       const { state, valid } = slipStatus(slip, s, latest.current.slips);
       if (state === 'closed') throw new Error('This payment number was already used. Refresh the Safe.');
       if (state !== 'ready') throw new Error('This payment is not ready to send.');
-      if (s.balance < BigInt(slip.payment.value)) throw new Error('The Safe does not hold enough test BNB.');
+      if (funds(s, slip.payment) < BigInt(slip.payment.value)) throw new Error(`The Safe does not hold enough test ${unit(slip.payment)}.`);
       stage?.('Sending through Nym · Waiting for BNB Chain…');
       const r = await send(account, executeCall(slip.payment, valid.slice(0, s.threshold)));
       await post({ kind: 'sent', hash: slip.hash, tx: r.transactionHash }, stage);

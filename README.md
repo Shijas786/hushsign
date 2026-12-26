@@ -45,11 +45,19 @@ Calls take about 1.2 seconds through Nym and 0.1 directly ([measurements](docs/R
 
 ## Pay a whole team
 
-A payroll slip pays up to 12 people with one set of signatures. Paste a list from a spreadsheet, check the names and amounts, and sign once. It uses Safe's own `MultiSendCallOnly` contract, so either everyone is paid or no one is. **Verify** reads the list back from BNB Chain.
+A payroll slip pays up to 12 people in BNB or USDT with one set of signatures. Paste a list from a spreadsheet, check the names and amounts, and sign once. It uses Safe's own `MultiSendCallOnly` contract, so either everyone is paid or no one is. **Verify** reads the list back from BNB Chain.
+
+Free gas covers 12 people in BNB or 6 in USDT. For a longer USDT list, the signer who sends it may need a little test BNB.
 
 ![A payroll slip signed by Ana and Ben and stamped Paid](docs/media/payroll.webp)
 
 ![The Verify page listing the 12 people paid and the two valid signatures](docs/media/verify.webp)
+
+## Keep your key
+
+The signing key lives in your browser. **Back up wallet** saves it and your room links to a file locked with your password (PBKDF2 and AES-GCM). **Restore** brings them back on any device. The file is made and opened in the browser.
+
+**Alert me** tells you when a payment needs you while the room is open in a background tab. The alert never shows an amount or a name.
 
 ## Try it alone
 
@@ -78,8 +86,8 @@ The website's host and Nym's network directory see your IP when the page loads a
 
 ## Limits
 
-- Testnet only. Payments are in BNB.
-- Signing keys live in the browser. Clearing its data removes them, so use testnet funds only.
+- Testnet only. Payments are in BNB or USDT (`0x337610d27c682E347C9cD60BD4b3b107C9d34dDd` on BSC testnet).
+- Signing keys live in the browser. Clearing its data removes them unless you have a backup, so use testnet funds only.
 - The code has not been audited.
 
 ## Run it

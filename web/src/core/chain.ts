@@ -1,8 +1,8 @@
-import { createPublicClient, custom, keccak256, size, toHex, type Address, type Hex, type TransactionReceipt } from 'viem';
+import { createPublicClient, custom, erc20Abi, keccak256, size, toHex, type Address, type Hex, type TransactionReceipt } from 'viem';
 import { bscTestnet } from 'viem/chains';
 import type { PrivateKeyAccount } from 'viem/accounts';
 import { askChain, type RpcResult } from './net';
-import { safeAbi } from './safe';
+import { safeAbi, USDT } from './safe';
 import type { SafeState } from './room';
 
 const NAMES: Record<string, string> = {
@@ -38,13 +38,14 @@ export const client = createPublicClient({ chain: bscTestnet, transport: custom(
 
 export async function readSafe(safe: Address): Promise<SafeState> {
   const at = { address: safe, abi: safeAbi } as const;
-  const [owners, threshold, nonce, balance] = await Promise.all([
+  const [owners, threshold, nonce, balance, usdt] = await Promise.all([
     client.readContract({ ...at, functionName: 'getOwners' }),
     client.readContract({ ...at, functionName: 'getThreshold' }),
     client.readContract({ ...at, functionName: 'nonce' }),
     client.getBalance({ address: safe }),
+    client.readContract({ address: USDT, abi: erc20Abi, functionName: 'balanceOf', args: [safe] }),
   ]);
-  return { owners: [...owners], threshold: Number(threshold), nonce: Number(nonce), balance };
+  return { owners: [...owners], threshold: Number(threshold), nonce: Number(nonce), balance, usdt };
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
