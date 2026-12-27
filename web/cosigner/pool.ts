@@ -116,10 +116,10 @@ async function approve() {
 /** Submits a withdrawal for a payee, who needs no BNB and never appears as the sender. */
 async function relay({ id, data, raw }: { id: string; data: Hex; raw: Hex | null }) {
   const done = (value: string, tx: string | null = null) =>
-    db.prepare('UPDATE relays SET state = ?, tx = coalesce(?, tx) WHERE id = ?').run(value, tx, id);
+    db.prepare("UPDATE relays SET state = ?, tx = coalesce(?, tx), data = '', raw = NULL WHERE id = ?").run(value, tx, id);
   let signed = raw;
   if (!signed) {
-    const { n } = db.prepare('SELECT count(*) n FROM relays WHERE raw IS NOT NULL AND at > unixepoch() - 86400').get() as { n: number };
+    const { n } = db.prepare('SELECT count(*) n FROM relays WHERE tx IS NOT NULL AND at > unixepoch() - 86400').get() as { n: number };
     if (n >= RELAYS_PER_DAY) return done('busy');
     if (size(data) > MAX_RELAY_BYTES || !data.startsWith(RELAY_CALL)) return done('refused');
     const gasPrice = relayGasPrice(await chain.getGasPrice());
@@ -141,9 +141,12 @@ async function relay({ id, data, raw }: { id: string; data: Hex; raw: Hex | null
 }
 
 save('key', 'asp', crypto.ecdh(reading, X25519_BASE));
+db.exec("UPDATE relays SET data = '', raw = NULL WHERE state NOT IN ('new', 'sent') AND data != ''");
 console.log('pool service:', me.address);
 for (;;) {
   const jobs = [index, approve, async () => {
+    // Keep status and transaction hashes for polling and the daily limit, not a permanent history.
+    db.exec("DELETE FROM relays WHERE state NOT IN ('new', 'sent') AND at <= unixepoch() - 86400");
     const waiting = db.prepare("SELECT id, data, raw FROM relays WHERE state IN ('new', 'sent') ORDER BY at LIMIT 10").all() as Parameters<typeof relay>[0][];
     for (const job of waiting) await relay(job);
   }];
