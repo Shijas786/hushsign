@@ -185,7 +185,7 @@ export function RoomPage({secret}: {secret: string}) {
   const mine = r.room.members.some((m) => m.address === r.account.address);
   const owner = r.safe?.owners.some((a) => isAddressEqual(a, r.account.address));
   useEffect(() => {
-    if (r.loaded) void saveRoom({...savedRooms().find((item) => item.secret === secret), secret, name: r.address ? 'Safe ' + short(r.address) : 'Signing room'})
+    if (r.loaded) void saveRoom({secret, name: r.address ? 'Safe ' + short(r.address) : 'Signing room'})
       .catch(() => setSaveProblem('Could not save this room. Keep your private invitation link and reload.'));
   }, [r.loaded, r.address, secret]);
 

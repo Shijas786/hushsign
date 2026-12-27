@@ -65,6 +65,13 @@ test('restoring while unlocked preserves rooms saved by another tab', async () =
   expect(savedRooms()).toEqual([room]);
 });
 
+test('renaming a room from another tab preserves its opener and automated signer', async () => {
+  const room = await roomFromAnotherTab();
+  await saveRoom({ secret: room.secret, name: 'Safe' });
+  await unlockWallet();
+  expect(savedRooms()).toEqual([{ ...room, name: 'Safe' }]);
+});
+
 function device() {
   const rawId = new Uint8Array([1, 2, 3]).buffer;
   const result = crypto.getRandomValues(new Uint8Array(32));

@@ -122,7 +122,8 @@ export async function saveRoom(room: SavedRoom) {
     const record = localStorage.getItem(VAULT);
     if (!record || session !== current) throw new Error(changed);
     const latest = record === current.record ? current.wallet : await openWallet(record, current.encryption);
-    const rooms = [room, ...latest.rooms.filter(r => r.secret !== room.secret)];
+    const existing = latest.rooms.find(r => r.secret === room.secret);
+    const rooms = [{ ...existing, ...room }, ...latest.rooms.filter(r => r.secret !== room.secret)];
     const wallet = { key: latest.key, rooms };
     const next = await sealWallet(wallet, current.encryption, JSON.parse(record));
     if (session !== current || localStorage.getItem(VAULT) !== record) throw new Error(changed);
