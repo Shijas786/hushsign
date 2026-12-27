@@ -74,6 +74,15 @@
 .fee dt { color:var(--mute) }
 .fee dd { margin:0; overflow-wrap:anywhere; text-align:right }
 .private-pay { max-width:680px }
+.wallet-gate { max-width:620px }
+.wallet-gate .paper { gap:16px; animation:place .35s ease-out }
+.wallet-gate .key-seal { display:grid; place-items:center; flex:none; width:56px; height:56px; border-radius:50%; background:#fbe6da; color:var(--red); margin-right:4px }
+.wallet-gate .key-seal svg { width:32px; height:32px; stroke-width:1.5 }
+.wallet-gate .eyebrow { color:var(--mute); font-size:11px }
+.wallet-gate h2 { font-size:clamp(26px,5vw,36px); margin-top:4px }
+.wallet-gate #wallet-restore { border:0; border-radius:0; border-top:1px solid var(--line); padding-bottom:0; font-size:14px }
+.wallet-gate .action p { margin-top:10px }
+@media(prefers-reduced-motion:reduce) { .wallet-gate .paper { animation:none } }
 .private-pay .paper { margin-bottom:22px; padding:clamp(20px,4vw,36px) }
 .private-pay h3,#pay-me { overflow-wrap:anywhere }
 .private-pay summary { cursor:pointer }

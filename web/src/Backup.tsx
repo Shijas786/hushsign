@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
-import { makeBackup, restoreBackup } from './core/backup';
-import { me } from './core/local';
+import { makeBackup, readBackup } from './core/backup';
+import { exportWallet, me, protectWallet, unlocked, walletState } from './core/local';
 import { Act, short } from './ui';
 
 const LONG_ENOUGH = 10;
@@ -17,7 +17,9 @@ function Save() {
     <Act id="backup" local busy="Locking the file…" run={async () => {
       if (password.length < LONG_ENOUGH) throw new Error(`Use at least ${LONG_ENOUGH} characters.`);
       if (password !== again) throw new Error('The passwords do not match.');
-      const url = URL.createObjectURL(new Blob([await makeBackup(password)], { type: 'application/json' }));
+      const text = await makeBackup(password, exportWallet());
+      await readBackup(text, password);
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `hushsign-${me().address.slice(0, 8)}.json` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -27,18 +29,24 @@ function Save() {
   </>;
 }
 
-function Restore() {
+export function Restore() {
   const [file, setFile] = useState<File>();
   const [password, setPassword] = useState('');
   const [sure, setSure] = useState(false);
+  const attempt = useRef<AbortController | null>(null);
+  useEffect(() => () => attempt.current?.abort(), []);
+  const replace = walletState() !== 'new';
   return <>
-    <p>This brings back the wallet and rooms from a backup file. Nothing is uploaded.</p>
+    <p>Restore your wallet and room links on this device. The backup password will also unlock this browser copy. Nothing is uploaded.</p>
     <label>Backup file<input id="restore-file" type="file" accept=".json,application/json" onChange={(e) => setFile(e.target.files?.[0])} /></label>
     <label>Password<input id="restore-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-    <label className="check"><input id="restore-sure" type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
-      <span>Replace this browser’s wallet {short(me().address)}. I’ve backed it up or don’t need it.</span></label>
-    <Act id="restore" local busy="Opening the file…" disabled={!file || !password || !sure} run={async () => {
-      await restoreBackup(await file!.text(), password);
+    {replace && <label className="check"><input id="restore-sure" type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+      <span>Replace this browser’s wallet {unlocked() && short(me().address)} and its lock. I’ve backed up the wallet and room links or don’t need them.</span></label>}
+    <Act id="restore" local busy="Opening the file…" disabled={!file || !password || (replace && !sure)} run={async () => {
+      const controller = attempt.current = new AbortController();
+      const wallet = await readBackup(await file!.text(), password);
+      if (!replace && walletState() !== 'new') throw new Error('Wallet changed. Reload before restoring.');
+      await protectWallet(password, wallet, controller.signal);
       location.reload();
     }}><Upload />Restore wallet</Act>
   </>;
@@ -46,6 +54,7 @@ function Restore() {
 
 export function Backup({restore = false}: {restore?: boolean}) {
   const [restoring, setRestoring] = useState(restore);
+  if (!unlocked()) return <div className="form"><Restore /></div>;
   return <div className="form">
     <div className="tabs">
       <button type="button" aria-pressed={!restoring} onClick={() => setRestoring(false)}>Back up</button>

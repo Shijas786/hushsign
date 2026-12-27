@@ -3,10 +3,10 @@ import { ArrowRight, ArrowUpRight, Check, Feather, Fingerprint, Mail, Wallet } f
 import { formatEther } from 'viem';
 import { unit } from './core/safe';
 import { verifyPayment, type Proof } from './core/verify';
-import { savedRooms, saveRoom } from './core/local';
+import { savedRooms, saveRoom, unlocked, walletState } from './core/local';
 import { newSecret } from './core/seal';
 import { Backup } from './Backup';
-import { Act, Chain, Modal, Payees, scan, short } from './ui';
+import { Act, Chain, Modal, Payees, Problem, scan, short } from './ui';
 import mark from './art/mark.svg';
 import wax from './art/wax.webp';
 import pen from './art/pen.svg';
@@ -90,13 +90,26 @@ function PayrollPreview() {
   </section>;
 }
 
+export async function startRoom(trial: boolean) {
+  const secret = newSecret();
+  await saveRoom({ secret, name: 'Signing room', opened: true, trial });
+  location.hash = `/room/${secret}`;
+}
+
 export function Home() {
   const rooms = savedRooms();
   const [restoring, setRestoring] = useState(false);
-  const open = (trial = false) => {
-    const secret = newSecret();
-    saveRoom({ secret, name: 'Signing room', opened: true, trial });
-    location.hash = `/room/${secret}`;
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState('');
+  const open = async (trial = false) => {
+    if (!unlocked()) {
+      location.hash = trial ? '/public' : '/start';
+      return;
+    }
+    setOpening(true);
+    try { await startRoom(trial); }
+    catch { setProblem('Could not save this room. Check browser storage and reload.'); }
+    finally { setOpening(false); }
   };
   return <main className="home">
     <section className="hero">
@@ -105,15 +118,17 @@ export function Home() {
         <h1>Sign together.<br /><em>Stay private.</em></h1>
         <p>Pay your team in BNB or USDT from a Safe. Nym hides signers’ IP addresses from the RPC provider. Private pay keeps payee addresses off the public slip.</p>
         <div className="row starts">
-          <button id="new-room" onClick={() => open()}>Start private payroll <ArrowRight /></button>
+          <button id="new-room" disabled={opening} onClick={() => open()}>Start private payroll <ArrowRight /></button>
           <a href="#/pay"><Wallet size={18}/> Get paid</a>
         </div>
         <div className="row shortcuts">
           {!!rooms.length && <a href="#rooms">My rooms ({rooms.length})</a>}
+          {!unlocked() && walletState() !== 'new' && <a href="#rooms">Unlock my wallet</a>}
           <a href="#receipt">Verify a payroll</a>
-          <button id="try" onClick={() => open(true)}>Try a public payment</button>
+          <button id="try" disabled={opening} onClick={() => open(true)}>Try a public payment</button>
           <button id="restore-wallet" onClick={() => setRestoring(true)}>Restore a wallet</button>
         </div>
+        {problem && <Problem message={problem} />}
         {restoring && <Modal title="Wallet backup" close={() => setRestoring(false)}><Backup restore /></Modal>}
       </div>
       <Letter />

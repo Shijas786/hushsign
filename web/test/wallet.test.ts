@@ -1,0 +1,105 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { exportWallet, lockWallet, me, protectWallet, savedRooms, saveRoom, unlockWallet, walletState } from '../src/core/local';
+import { makeBackup, readBackup } from '../src/core/backup';
+import { newSecret } from '../src/core/seal';
+
+beforeEach(() => {
+  lockWallet();
+  localStorage.clear();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+test('encrypts the same signer and room links on migration, unlock and restore', async () => {
+  const key = `0x${'01'.repeat(32)}`;
+  const room = { secret: newSecret(), name: 'January payroll', opened: true };
+  localStorage.setItem('hushsign.key', key);
+  localStorage.setItem('hushsign.rooms', JSON.stringify([room]));
+  expect(walletState()).toBe('legacy');
+  await protectWallet('test password');
+  expect(exportWallet().key).toEqual(key);
+  const address = me().address;
+  expect(walletState()).toBe('password');
+  const second = { secret: newSecret(), name: 'February payroll' };
+  await saveRoom(second);
+  expect(localStorage.length).toBe(1);
+  for (const value of [key, room.secret, second.secret, second.name, address, 'test password']) {
+    expect(localStorage.getItem('hushsign.vault')).not.toContain(value);
+  }
+  lockWallet();
+  expect(me).toThrow('Unlock');
+  await expect(unlockWallet('wrong password')).rejects.toThrow('Wrong password');
+  expect(me).toThrow('Unlock');
+  await unlockWallet('test password');
+  expect(savedRooms().map(r => r.secret)).toEqual([second.secret, room.secret]);
+  const text = await makeBackup('backup password', exportWallet());
+  lockWallet();
+  localStorage.clear();
+  await protectWallet('backup password', await readBackup(text, 'backup password'));
+  expect(me().address).toBe(address);
+  expect(savedRooms()).toHaveLength(2);
+});
+
+function device() {
+  const rawId = new Uint8Array([1, 2, 3]).buffer;
+  const result = crypto.getRandomValues(new Uint8Array(32));
+  const create = vi.fn(async () => ({ rawId, getClientExtensionResults: () => ({prf: {enabled: true}}) }));
+  const get = vi.fn(async () => ({ rawId, getClientExtensionResults: () => ({prf: {results: {first: result}}}) }));
+  vi.stubGlobal('isSecureContext', true);
+  vi.stubGlobal('PublicKeyCredential', class {});
+  vi.stubGlobal('navigator', {credentials: {create, get}});
+  return { create, get, result };
+}
+
+test('requires the same verified passkey on reload and never replaces an existing vault silently', async () => {
+  const { create, get, result } = device();
+  await protectWallet();
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({publicKey: expect.objectContaining({
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+  })}));
+  expect(get).toHaveBeenCalledWith(expect.objectContaining({publicKey: expect.objectContaining({
+    userVerification: 'required', allowCredentials: [expect.objectContaining({type: 'public-key'})],
+  })}));
+  const address = me().address;
+  expect(walletState()).toBe('passkey');
+  lockWallet();
+  await expect(protectWallet('replacement')).rejects.toThrow('changed');
+  await unlockWallet();
+  expect(me().address).toBe(address);
+  lockWallet();
+  result.fill(0);
+  await expect(unlockWallet()).rejects.toThrow('Could not open');
+  expect(me).toThrow('Unlock');
+});
+
+test('cancellation and missing PRF leave the device untouched', async () => {
+  const {create, get} = device();
+  create.mockRejectedValueOnce(new DOMException('Cancelled', 'NotAllowedError'));
+  await expect(protectWallet()).rejects.toThrow('Cancelled');
+  get.mockResolvedValueOnce({ rawId: new Uint8Array([1,2,3]).buffer, getClientExtensionResults: () => ({} as never) });
+  await expect(protectWallet()).rejects.toThrow('passkey');
+  expect(localStorage.length).toBe(0);
+  expect(me).toThrow('Unlock');
+});
+
+test('keeps a legacy wallet when encryption cannot be saved', async () => {
+  const key = `0x${'01'.repeat(32)}`;
+  localStorage.setItem('hushsign.key', key);
+  const store = localStorage;
+  vi.stubGlobal('localStorage', {
+    getItem: store.getItem.bind(store),
+    setItem() { throw new Error('Storage full'); },
+  });
+  await expect(protectWallet('test password')).rejects.toThrow('Storage full');
+  expect(store.getItem('hushsign.key')).toBe(key);
+  expect(me).toThrow('Unlock');
+});
+
+test('leaving setup cancels the pending wallet write', async () => {
+  const controller = new AbortController();
+  const pending = protectWallet('test password', undefined, controller.signal);
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(walletState()).toBe('new');
+  expect(me).toThrow('Unlock');
+});

@@ -55,7 +55,7 @@ Small requests took about 1.2 seconds through Nym and 0.1 directly in [one run](
 **Private** is the default for a new payment in a team room. Choose BNB or USDT and one person or up to five people. Safe's `MultiSendCallOnly` makes the deposits atomic.
 
 1. **Team:** Use **Invite signers** only for people who should see the entire payroll. Use **Copy payee link** for everyone receiving a note. It contains no room key.
-2. **Payee:** Turn on [Private pay](https://hushsign.vercel.app/#/pay) once. This publishes public keys on chain. Give the team your address and keep your wallet backup.
+2. **Payee:** Open [Get paid](https://hushsign.vercel.app/#/pay), create or unlock a wallet, and turn on Private pay once. This publishes public keys on chain. Back up the wallet and give the team only the address under **Share with payroll**.
 3. **Team:** Fund the Safe, choose **New payment** and enter each address and amount. Each signer rebuilds the note commitments and checks the Safe transaction before signing. A USDT batch approves only the payroll total. The signer sending the batch pays gas unless MegaFuel covers it.
 4. **Payee:** Check Private pay again after approval. The Safe has finished spending; each person now owns their own note. Choose a fresh destination, review the fee and net amount and withdraw. No further team signatures or BNB balance are needed for this withdrawal.
 
@@ -88,7 +88,9 @@ Earlier end-to-end runs:
 
 ## Keep your key
 
-The signing key lives in your browser. **Back up wallet** saves it and your room links to a file locked with your password (PBKDF2 and AES-GCM). **Restore a wallet** on the home page brings them back on any device. The file is made and opened in the browser.
+Reading a receipt does not create a wallet. When you first sign or get paid, save a passkey and confirm it to encrypt your personal signing key and saved room links in this browser. The passkey unlocks the key, not the team Safe. Devices without WebAuthn PRF can use a password instead (PBKDF2-SHA256, 600,000 rounds). Both paths use AES-GCM. Returning users of the older version can protect the existing wallet without changing addresses. Until that step the old browser copy is still unencrypted.
+
+**Lock wallet** or reload to end this tab’s session. While unlocked, the site can sign and read your room links. Treat room URLs and browser history as sensitive. A synced passkey alone cannot restore deleted site data. **Back up wallet** saves your key and room links to a separate password-encrypted file. **Restore a wallet** opens it locally on another device and uses the backup password to protect that browser copy. Never share the file or password with payroll.
 
 **Alert me** tells you when a payment needs you while the room is open in a background tab. The alert never shows an amount or a name.
 

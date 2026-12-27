@@ -6,7 +6,7 @@ import type { Received } from './core/private';
 import { unit } from './core/safe';
 import { tooSmall, USDT_PER_BNB } from './core/pool';
 import { Backup } from './Backup';
-import { Act, Chain, Copy, Modal, Problem, scan } from './ui';
+import { Act, Chain, Copy, Modal, Problem, scan, Transit } from './ui';
 import './records.css';
 import './room.css';
 
@@ -58,10 +58,33 @@ export function PrivatePay() {
   const [paid, setPaid] = useState<Hex>();
   const [backup, setBackup] = useState<'save' | 'restore'>();
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [needsGas, setNeedsGas] = useState(false);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    let active = true;
+    void pool().then(async p => {
+      if (!active) return;
+      const ready = await p.isSetUp(account.address);
+      if (!active) return;
+      setOn(ready);
+      if (ready) {
+        const found = await p.received(account);
+        if (active) setNotes(found);
+      }
+    }).catch(e => { if (active) setProblem(e.message); })
+      .finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
+  }, [account]);
   const load = async (stage: (message: string) => void) => {
+    setProblem('');
     const p = await pool();
     if (on === false) {
-      await p.setUp(account, stage);
+      try { await p.setUp(account, stage); }
+      catch (error) {
+        setNeedsGas(/insufficient funds|exceeds the balance|not enough funds/i.test((error as Error).message));
+        throw error;
+      }
       stage('Checking registration through Nym…');
     }
     const ready = await p.isSetUp(account.address);
@@ -73,14 +96,18 @@ export function PrivatePay() {
       <p>Receive BNB or USDT without your address appearing in the Safe’s deposit. Only your wallet can withdraw your notes.</p>
     </div></div>
     <section className="paper form">
-      <h2>{on ? 'Your payee address' : 'Your browser wallet'}</h2>
-      <div className="row"><code id="pay-me">{account.address}</code>{on && <Copy value={account.address} />}</div>
-      {on === undefined && <p>Check this wallet before sharing its address. Paid on another device? Restore that wallet first.</p>}
-      {on === false && <p>This wallet isn’t registered yet. One-time setup publishes your public keys on BNB Chain. MegaFuel normally covers gas. If not, you’ll need test BNB.</p>}
-      {on && <p className="hint"><Check />Private pay is on. Back up this wallet, then share the address above with your team.</p>}
+      <h2>{on ? 'Share with payroll' : on === false ? 'Enable private pay' : 'Your wallet is unlocked'}</h2>
+      {on && <><div className="row"><code id="pay-me">{account.address}</code><Copy value={account.address} /></div>
+        <p className="hint"><Check />Private pay is on. Back up this wallet, then share only the address above with your team.</p></>}
+      {on === false && <>
+        <p>One last step to get your payroll address. Setup publishes your public keys on BNB Chain. MegaFuel normally covers gas.</p>
+        {needsGas && <details><summary>Fund gas with test BNB</summary><p>This address is for gas only. It isn’t ready for payroll yet.</p><code>{account.address}</code></details>}
+      </>}
+      {problem && <Problem message={problem} />}
+      {checking ? <Transit stage={on ? 'Finding your payments…' : 'Checking private pay through Nym…'} /> :
       <Act id={on === false ? 'turn-on' : 'check-pay'} onBusy={setBusy} disabled={busy} secondary={on} busy={on === false ? 'Creating your private account…' : 'Reading the private pool through Nym…'} run={load}>
         {on === false ? 'Turn on private pay' : <><RefreshCw />{on ? 'Check again' : 'Check my private pay'}</>}
-      </Act>
+      </Act>}
       <div className="row wallet-tools">
         <button disabled={busy} className="secondary" onClick={() => setBackup('save')}>Back up wallet</button>
         <button disabled={busy} className="secondary" onClick={() => setBackup('restore')}>Restore a wallet</button>
