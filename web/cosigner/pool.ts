@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { CryptoService, MerkleService, PoseidonHashService } from '@0xbow/privacy-pools-v2-sdk';
 import {
-  createWalletClient, decodeEventLog, fallback, http, keccak256, numberToHex, parseAbi, publicActions, size, slice, stringToHex, concat,
+  createWalletClient, decodeEventLog, fallback, http, keccak256, numberToHex, parseAbi, parseTransaction, publicActions, size, slice, stringToHex, concat,
+  TransactionReceiptNotFoundError,
   type Hex, type RpcLog,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -135,9 +136,21 @@ async function relay({ id, data, raw }: { id: string; data: Hex; raw: Hex | null
     db.prepare("UPDATE relays SET raw = ?, tx = ?, state = 'sent' WHERE id = ?").run(signed, keccak256(signed), id);
   }
   const hash = keccak256(signed);
-  await chain.sendRawTransaction({ serializedTransaction: signed }).catch(() => {});
-  const { status } = await chain.waitForTransactionReceipt({ hash, pollingInterval: 1000, timeout: 60_000 });
-  done(status === 'success' ? 'done' : 'failed', hash);
+  if (raw) {
+    // An approval may have mined at this nonce while the worker was offline.
+    const count = await chain.getTransactionCount({ address: me.address, blockTag: 'finalized' });
+    try {
+      const receipt = await chain.getTransactionReceipt({ hash });
+      return done(receipt.status === 'success' ? 'done' : 'failed', hash);
+    } catch (error) {
+      if (!(error instanceof TransactionReceiptNotFoundError)) throw error;
+      if (count > parseTransaction(raw).nonce!) return done('failed', hash);
+    }
+  }
+  await chain.sendRawTransaction({ serializedTransaction: signed });
+  if (raw) return;
+  const receipt = await chain.waitForTransactionReceipt({ hash, pollingInterval: 1000, timeout: 60_000 });
+  if (receipt.transactionHash === hash) done(receipt.status === 'success' ? 'done' : 'failed', hash);
 }
 
 save('key', 'asp', crypto.ecdh(reading, X25519_BASE));
@@ -147,8 +160,8 @@ for (;;) {
   const jobs = [index, approve, async () => {
     // Keep status and transaction hashes for polling and the daily limit, not a permanent history.
     db.exec("DELETE FROM relays WHERE state NOT IN ('new', 'sent') AND at <= unixepoch() - 86400");
-    const waiting = db.prepare("SELECT id, data, raw FROM relays WHERE state IN ('new', 'sent') ORDER BY at LIMIT 10").all() as Parameters<typeof relay>[0][];
-    for (const job of waiting) await relay(job);
+    const waiting = db.prepare("SELECT id, data, raw FROM relays WHERE state IN ('new', 'sent') ORDER BY at").all() as Parameters<typeof relay>[0][];
+    for (const job of waiting) await relay(job).catch((e) => console.error('withdrawal:', e.name));
   }];
   for (const job of jobs) await job().catch((e) => {
     if (db.isTransaction) db.exec('ROLLBACK');
