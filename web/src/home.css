@@ -3,10 +3,15 @@
 .pitch h1 em { letter-spacing:-.04em }
 .pitch p { max-width:min(92%,445px); font-size:clamp(16px,1.36vw,19px); color:#595853; line-height:1.55; letter-spacing:-.015em }
 .starts { margin-top:32px; gap:14px; flex-wrap:wrap }
-#try { display:inline-flex; gap:26px; padding:16px 25px 16px 28px; font-size:16px; box-shadow:0 4px 8px #2d23130c }
-#try svg { width:21px; height:21px; transition:transform .2s }
-#try:hover svg { transform:translateX(4px) }
-.return { display:inline-block; margin:16px 20px 0; text-decoration:underline; text-underline-offset:4px }
+#new-room { gap:18px; padding:16px 24px; font-size:16px; box-shadow:0 4px 8px #2d23130c }
+#new-room svg { width:21px; height:21px; transition:transform .2s }
+#new-room:hover svg { transform:translateX(4px) }
+.starts a { display:flex; gap:9px; align-items:center; border:1px solid var(--line); border-radius:40px; padding:14px 21px; font-weight:560 }
+.starts a:hover { background:#3428000c; color:inherit }
+.shortcuts { flex-wrap:wrap; margin-top:14px; font-size:14px; gap:0 20px; max-width:470px }
+.shortcuts a,.shortcuts button { display:inline-flex; align-items:center; min-height:40px; text-decoration:underline; text-underline-offset:4px }
+.shortcuts button,.shortcuts button:hover:not(:disabled) { background:none; color:inherit; border:0; padding:0; font:inherit; transform:none }
+.shortcuts button:hover:not(:disabled) { color:var(--red) }
 .band { border-top:1px solid var(--line); padding:42px 0 60px }
 .payout {
   display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);
@@ -26,17 +31,15 @@
 .payout .slip { animation:none; margin:0 }
 .payout .slip-heading span { text-transform:none; letter-spacing:.02em }
 .payout .amount h3 { padding-right:150px }
-.payout .more-payees { font-size:14px; margin:4px 0 20px }
+.payout .form { margin-top:26px; gap:16px }
+.payout .form p { font-size:15px }
+.payout .ink strong { font-size:clamp(26px,4vw,43px) }
 .payout .lines { margin-bottom:0 }
 .payout-actions { align-self:start; flex-wrap:wrap; gap:24px }
 .payout-actions a { display:inline-flex; align-items:center; gap:8px; font-size:16px; font-weight:620; min-height:44px; border-bottom:1px solid }
-.payout-actions button { font-size:14px; padding:9px 16px; min-height:44px }
 @media(max-width:1150px) {
   .payout .amount h3 { padding-right:90px }
   .payout .stamp { font-size:21px; padding:8px 11px; border-width:3px }
-}
-@media(prefers-reduced-motion:reduce) {
-  .payout-actions button { display:none }
 }
 .rooms { display:flex; gap:16px; flex-wrap:wrap; margin-top:22px }
 .rooms a { display:flex; align-items:center; gap:14px; border:1px solid var(--line); padding:14px; border-radius:8px; background:#ffffff48 }
@@ -84,8 +87,10 @@
   .hero { display:flex; flex-direction:column; padding:42px 0 56px; text-align:center; gap:44px }
   .pitch h1 { font-size:min(14vw,78px); margin:23px 0 10px }
   .pitch p { margin:auto; max-width:440px; padding:0 6px; font-size:16px }
-  .starts { justify-content:center; margin-top:24px }
-  #try { padding:13px 22px }
+  .starts { justify-content:center; margin-top:24px; gap:10px }
+  #new-room { padding:13px 12px; gap:8px; font-size:15px }
+  .starts a { padding:12px; font-size:15px; gap:6px }
+  .shortcuts { justify-content:center; margin:12px auto 0; gap:0 15px }
   .still-life { width:min(88%,450px) }
   .pen { animation-name:set-down-phone }
   .band { padding:32px 0 }
@@ -104,4 +109,8 @@
   .steps .row { margin:0 0 12px }
   .privacy { padding-bottom:0 }
 }
-button.return,button.return:hover:not(:disabled) { background:none; color:inherit; border:0; border-radius:0; padding:0; min-height:0; font-weight:inherit; transform:none }
+@media(max-width:360px) {
+  .starts { flex-direction:column; gap:8px }
+  .starts>* { width:100%; justify-content:center }
+  .payout .amount h3 { padding-right:78px; font-size:28px }
+}

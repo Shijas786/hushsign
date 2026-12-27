@@ -12,9 +12,8 @@ import './room.css';
 
 const pool = () => import('./core/private');
 
-function Money({note, done}: {note: Received; done: (tx: Hex) => void}) {
+function Money({note, done, busy, setBusy}: {note: Received; done: (tx: Hex) => void; busy: boolean; setBusy: (busy: boolean) => void}) {
   const [to, setTo] = useState('');
-  const [busy, setBusy] = useState(false);
   const [fee, setFee] = useState<bigint>();
   const [problem, setProblem] = useState('');
   const account = useMemo(me, []);
@@ -57,32 +56,50 @@ export function PrivatePay() {
   const [on, setOn] = useState<boolean>();
   const [notes, setNotes] = useState<Received[]>();
   const [paid, setPaid] = useState<Hex>();
-  const [backup, setBackup] = useState(false);
-  const load = async () => {
+  const [backup, setBackup] = useState<'save' | 'restore'>();
+  const [busy, setBusy] = useState(false);
+  const load = async (stage: (message: string) => void) => {
+    setNotes(undefined);
     const p = await pool();
-    p.warm();
+    if (on === false) {
+      await p.setUp(account, stage);
+      stage('Checking registration through Nym…');
+    }
     const ready = await p.isSetUp(account.address);
     setOn(ready);
     if (ready) setNotes(await p.received(account));
   };
   return <main className="records private-pay">
     <div className="page-title"><div><Chain /><h1>Private pay</h1>
-      <p>Get paid by a team without your address appearing in their payment. The money waits in a pool until you take it out.</p>
+      <p>Receive BNB or USDT without your address appearing in the Safe’s deposit. Only your wallet can withdraw your notes.</p>
     </div></div>
     <section className="paper form">
-      <h2>Your address for private pay</h2>
-      <div className="row"><code id="pay-me">{account.address}</code><Copy value={account.address} /></div>
-      {on === false && <>
-        <p>Turn it on once, then give this address to your team. MegaFuel normally covers setup. BNB Chain will show that this address can be paid privately.</p>
-        <Act id="turn-on" busy="Creating your private account…" run={async (stage) => { await (await pool()).setUp(account, stage); await load(); }}>Turn on private pay</Act>
-      </>}
-      {on && <p className="hint"><Check />Private pay is on. Back up this wallet before clearing browser data or switching devices.</p>}
-      {on && <button className="secondary" onClick={() => setBackup(true)}>Back up wallet</button>}
-      {backup && <Modal title="Wallet backup" close={() => setBackup(false)}><Backup /></Modal>}
-      {on !== false && <Act id="check-pay" secondary={on} busy="Reading the private pool through Nym…" run={load}><RefreshCw />{on ? 'Check again' : 'Check my private pay'}</Act>}
+      <h2>{on ? 'Your payee address' : 'Your browser wallet'}</h2>
+      <div className="row"><code id="pay-me">{account.address}</code>{on && <Copy value={account.address} />}</div>
+      {on === undefined && <p>Check this wallet before sharing its address. Paid on another device? Restore that wallet first.</p>}
+      {on === false && <p>This wallet isn’t registered yet. One-time setup publishes your public keys on BNB Chain. MegaFuel normally covers gas. If not, you’ll need test BNB.</p>}
+      {on && <p className="hint"><Check />Private pay is on. Back up this wallet, then share the address above with your team.</p>}
+      <Act id={on === false ? 'turn-on' : 'check-pay'} onBusy={setBusy} disabled={busy} secondary={on} busy={on === false ? 'Creating your private account…' : 'Reading the private pool through Nym…'} run={load}>
+        {on === false ? 'Turn on private pay' : <><RefreshCw />{on ? 'Check again' : 'Check my private pay'}</>}
+      </Act>
+      <div className="row wallet-tools">
+        <button disabled={busy} className="secondary" onClick={() => setBackup('save')}>Back up wallet</button>
+        <button disabled={busy} className="secondary" onClick={() => setBackup('restore')}>Restore a wallet</button>
+      </div>
+      {backup && <Modal title="Wallet backup" close={() => setBackup(undefined)}><Backup restore={backup === 'restore'} /></Modal>}
     </section>
     {paid && <p role="status" id="taken-out"><Check size={16} /> Done. <a target="_blank" rel="noreferrer" href={scan('tx', paid)}>View on BscScan <ArrowUpRight size={15} /></a></p>}
-    {notes && !notes.length && <p id="no-notes">Nothing is waiting for you.</p>}
-    {notes?.map((n) => <Money key={n.commitment} note={n} done={(tx) => { setPaid(tx); setNotes((all) => all?.filter((x) => x.commitment !== n.commitment)); }} />)}
+    {notes && !notes.length && <p id="no-notes">No unspent notes for this wallet. After your team sends payroll, allow time for confirmation, then check again.</p>}
+    {!!notes?.length && <section className="note-balances" aria-label="Unspent notes before fees">
+      {['BNB', 'USDT'].map((coin) => {
+        const group = notes.filter((n) => unit(n) === coin);
+        return !!group.length && <div key={coin}>
+          <span className="eyebrow">Before fees · {coin}</span>
+          <h3>{formatEther(group.reduce((sum, n) => sum + n.value, 0n))}</h3>
+          <small>{group.some((n) => n.approvalUnavailable) ? 'Approval status unavailable' : `${group.filter((n) => n.approved).length} of ${group.length} approved`}</small>
+        </div>;
+      })}
+    </section>}
+    {notes?.map((n) => <Money key={n.commitment} note={n} busy={busy} setBusy={setBusy} done={(tx) => { setPaid(tx); setNotes((all) => all?.filter((x) => x.commitment !== n.commitment)); }} />)}
   </main>;
 }

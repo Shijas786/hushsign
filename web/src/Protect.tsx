@@ -4,7 +4,7 @@ import { Chain } from './ui';
 const seen = [
   ['Nym entry gateway', 'Yes', 'No', 'No'],
   ['This site’s host and Nym’s directory', 'Yes', 'No', 'No'],
-  ['Hushsign service', 'No', 'Yes', 'Only in Try it now'],
+  ['Hushsign service', 'No', 'Yes', 'Only as an automated signer'],
   ['BNB Chain', 'No', 'Yes', 'No'],
   ['Others in the room', 'No', 'Yes', 'Yes'],
 ];
@@ -46,7 +46,7 @@ export function Protect() {
     <section className="limits">
       <h2>Know the limits</h2>
       <div>
-        <p><b>Try it now is not private from us.</b> Our automated signer holds that room’s key so it can approve your payment. Rooms you open yourself stay sealed.</p>
+        <p><b>Our automated signer can read its room.</b> When you try a public payment with it, it receives that room’s key. Rooms you open with your team stay sealed to us.</p>
         <p><b>Private payments can be guessed.</b> If one deposit and one withdrawal have matching amounts and times, someone can connect them. Our testnet pool is small, so this is easy for now. Waiting longer and using a new address help.</p>
         <p><b>We run the pool’s services.</b> We can refuse approval or a withdrawal. A relayed withdrawal costs 0.1% plus estimated gas. Emergency exit skips approval and the relayer but shows your address and costs test BNB. This site still needs our index and Nym.</p>
         <p><b>The room knows who is paid.</b> Everyone in the room sees the names and addresses on a private slip.</p>

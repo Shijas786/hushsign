@@ -79,6 +79,11 @@
 .private-pay summary { cursor:pointer }
 .private-pay details[open] p { margin:12px 0 }
 .private-pay #taken-out { color:var(--green); margin:20px 0 }
+.wallet-tools { flex-wrap:wrap; justify-content:center }
+.wallet-tools button { padding:8px 14px; font-size:14px; min-height:42px }
+.note-balances { display:flex; flex-wrap:wrap; gap:16px; margin:28px 0 }
+.note-balances div { flex:1 1 200px; min-width:0; border-top:2px solid var(--green); padding-top:14px }
+.note-balances h3 { margin-top:6px; font-size:38px }
 @media(max-width:480px) {
   .fee { grid-template-columns:1fr minmax(0,1.2fr) }
   .fee dt small { display:block }

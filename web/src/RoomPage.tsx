@@ -18,11 +18,11 @@ export type RoomModel = ReturnType<typeof useRoom>;
 
 function Invite() {
   return <div className="invite">
-    <p>Open this private link on another device, or share it directly with a signer.</p>
+    <p>Share only with signers. Anyone with this link can read payroll details. Payees need the separate Private pay link instead.</p>
     <QRCodeSVG value={location.href} size={200} marginSize={3} title="Private room invite" />
     <Copy value={location.href} label="Copy private link" />
     <details><summary>Show link</summary><code>{location.href}</code></details>
-    <p className="hint"><LockKeyhole />The link contains the room key. Anyone with it can read requests, but only Safe owners can sign.</p>
+    <p className="hint"><LockKeyhole />Only Safe owners can sign.</p>
   </div>;
 }
 
@@ -36,6 +36,8 @@ function Identity({r, backup}: {r: RoomModel; backup: () => void}) {
     <Act secondary busy="Reading balance through Nym…" run={async () => setBalance(await r.myBalance())}>
       {balance !== undefined ? <><RefreshCw />{formatEther(balance)} test BNB</> : 'Check gas balance'}
     </Act>
+    {balance === 0n && <p>For gas, ask <a href="https://t.me/bnbchain_official_bot" target="_blank" rel="noreferrer">@bnbchain_official_bot</a> for test BNB at this wallet, not the Safe. Telegram sees your request.
+      <Copy value={`I would like to get tBNB to my wallet ${r.account.address}`} label="Copy gas request" /></p>}
   </section>;
 }
 
@@ -94,6 +96,16 @@ function Signers({r}: {r: RoomModel}) {
   </section>;
 }
 
+function PayrollSteps({r, joined}: {r: RoomModel; joined: boolean}) {
+  const current = !r.safe ? Number(joined) : r.safe.balance || r.safe.usdt ? 3 : 2;
+  return <ol className="payroll-steps" aria-label="Private payroll setup">
+    {['Join room', 'Set up Safe', 'Fund Safe', 'Payroll'].map((label, i) =>
+      <li key={label} aria-current={current === i ? 'step' : undefined} className={i < current ? 'complete' : ''}>
+        <span>0{i + 1}</span>{label}
+      </li>)}
+  </ol>;
+}
+
 function Setup({r}: {r: RoomModel}) {
   const [name, setName] = useState('');
   const [need, setNeed] = useState(2);
@@ -104,7 +116,8 @@ function Setup({r}: {r: RoomModel}) {
   const mine = members.some((m) => m.address === r.account.address);
   if (!mine) return <section className="paper form">
     <Mail className="accent" /><h2>Join the room</h2>
-    <p>Use a name your team will recognize. You’ll sign with the wallet in this browser.</p>
+    <p>Use a name your team will recognize. You’ll sign with this browser’s wallet. Back it up before funding the Safe.</p>
+    {r.room.opener === r.account.address && <p className="hint"><LockKeyhole />Next, invite signers and choose how many must approve payroll. Payees don’t need to join this room.</p>}
     <label>Your name<input disabled={busy} id="name" autoComplete="off" placeholder="Name or alias" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
     <Act id="join" onBusy={setBusy} run={(stage) => r.join(name.trim() || 'Signer', stage)}>Join room <ArrowRight /></Act>
   </section>;
@@ -132,7 +145,7 @@ function Setup({r}: {r: RoomModel}) {
         <span className="row"><input disabled={busy} id="need" type="number" min={1} max={members.length} value={need || ''} onChange={(e) => setNeed(+e.target.value)} /> of {members.length} {members.length === 1 ? 'signer' : 'signers'}</span>
       </label>
       {need > members.length && <p>Waiting for {need - members.length} more to join. To sign alone, set approvals to 1.</p>}
-      <p className="hint">Allow about 20 seconds. MegaFuel pays the gas.</p>
+      <p className="hint">Allow about 20 seconds. If MegaFuel is unavailable, your browser wallet pays gas in test BNB.</p>
       <Act id="create" onBusy={setBusy} busy="Checking signers…" disabled={!Number.isInteger(need) || need < 1 || need > members.length} run={(stage) => r.createSafe(need, stage)}>Create Safe <ArrowRight /></Act>
     </>}
   </section>;
@@ -154,7 +167,7 @@ function Ledger({r}: {r: RoomModel}) {
     {!visible.length && <div className="empty">
       <img src={wax} width="76" alt="" />
       <h2>{archived ? 'No history yet' : 'No pending payments'}</h2>
-      <p>{archived ? 'Settled and closed slips will appear here.' : 'Fund your Safe and create a payment slip for the team to sign.'}</p>
+      <p>{archived ? 'Settled and closed slips will appear here.' : 'Use New payment to prepare a private payroll or pay one person.'}</p>
     </div>}
     {visible.map((s,i) => <PaymentSlip first={i === 0} key={s.slip.hash} r={r} {...s} />)}
   </section>;
@@ -165,7 +178,8 @@ export function RoomPage({secret}: {secret: string}) {
   useAlerts(r);
   const [modal, setModal] = useState<'invite' | 'payment' | 'backup'>();
   const [ledger, setLedger] = useState(0);
-  const trial = savedRooms().find((item) => item.secret === secret)?.trial;
+  const saved = savedRooms().find((item) => item.secret === secret);
+  const trial = saved?.trial;
   const close = () => setModal(undefined);
   const mine = r.room.members.some((m) => m.address === r.account.address);
   const owner = r.safe?.owners.some((a) => isAddressEqual(a, r.account.address));
@@ -181,7 +195,7 @@ export function RoomPage({secret}: {secret: string}) {
 
   return <main>
     <div className="page-title">
-      <div><Chain /><h1>Signing room</h1></div>
+      <div><Chain /><h1>{trial ? 'Public payment' : 'Signing room'}</h1></div>
       <div className="row">
         {!trial && (mine || r.address) && <button className="secondary" onClick={() => setModal('invite')}><Mail />Invite signers</button>}
         {!trial && owner && <Alerts />}
@@ -190,6 +204,7 @@ export function RoomPage({secret}: {secret: string}) {
     </div>
     {r.problem && <Problem message={r.problem} />}
     {r.chainProblem && <Problem message={r.chainProblem} />}
+    {!trial && saved?.opened && !r.room.slips.length && (!r.safe || owner) && <PayrollSteps r={r} joined={mine}/>}
     <div className="desk">
       <aside>
         {r.address && <section className="balance">
@@ -201,6 +216,11 @@ export function RoomPage({secret}: {secret: string}) {
         </section>}
         {!trial && r.safe && !r.safe.balance && !r.safe.usdt && <Fund safe={r.address!} refresh={r.refresh} />}
         {!!r.room.members.length && <Signers r={r} />}
+        {!trial && (mine || owner) && <section className="payee-link">
+          <h3><LockKeyhole />Private payees</h3>
+          <p>Send this link, not the room invitation. Ask each payee to turn on Private pay and send back their address.</p>
+          <Copy value={`${location.origin}${location.pathname}#/pay`} label="Copy payee link" />
+        </section>}
         <Identity r={r} backup={() => setModal('backup')}/>
       </aside>
       {trial ? <div><TryRoom r={r} secret={secret} />{r.safe && !!r.room.slips.length && <Ledger r={r} />}</div>
