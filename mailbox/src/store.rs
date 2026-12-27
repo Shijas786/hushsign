@@ -1,8 +1,13 @@
 use anyhow::{ensure, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-pub const MAX_ITEM: usize = 8 * 1024;
+pub const MAX_ITEM: usize = 24 * 1024;
+/// A withdrawal is one proof and its notes, as hex.
+const MAX_RELAY: usize = 16 * 1024;
+// selector + the first 22 words of relay(Proof, Params, NoteData[]).
+const NULLIFIER: usize = 10 + 22 * 64;
+const MAX_WAITING: i64 = 50;
 const MAX_PER_ROOM: i64 = 500;
 const KEEP_SECS: i64 = 30 * 24 * 3600;
 const MAX_TOTAL: i64 = 400 * 1024 * 1024;
@@ -34,7 +39,13 @@ impl Store {
                data TEXT NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch()), UNIQUE(room, id));
              CREATE TABLE IF NOT EXISTS tries(
                secret TEXT PRIMARY KEY, at INTEGER NOT NULL DEFAULT (unixepoch()),
-               fund INTEGER NOT NULL DEFAULT 0);",
+               fund INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS pool(
+               seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, id TEXT NOT NULL,
+               data TEXT NOT NULL, UNIQUE(kind, id));
+             CREATE TABLE IF NOT EXISTS relays(
+               id TEXT PRIMARY KEY, data TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'new', tx TEXT,
+               raw TEXT, at INTEGER NOT NULL DEFAULT (unixepoch()));",
         )?;
         Ok(Self(db))
     }
@@ -57,7 +68,10 @@ impl Store {
         )?;
         ensure!(used < MAX_TOTAL, "the mailbox is full");
         let n: i64 =
-            self.0.query_row("SELECT count(*) FROM items WHERE room = ?1", [room], |r| r.get(0))?;
+            self.0
+                .query_row("SELECT count(*) FROM items WHERE room = ?1", [room], |r| {
+                    r.get(0)
+                })?;
         ensure!(n < MAX_PER_ROOM, "room is full");
         self.0.execute(
             "INSERT OR IGNORE INTO items(room, id, data) VALUES (?1, ?2, ?3)",
@@ -70,14 +84,23 @@ impl Store {
     /// Rows are kept for good, so a room reopened later is never paid twice.
     pub fn invite(&self, secret: &str) -> Result<()> {
         ensure!(
-            secret.len() == 43 && secret.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+            secret.len() == 43
+                && secret
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
             "bad room link"
         );
-        let known: i64 =
-            self.0.query_row("SELECT count(*) FROM tries WHERE secret = ?1", [secret], |r| r.get(0))?;
+        let known: i64 = self.0.query_row(
+            "SELECT count(*) FROM tries WHERE secret = ?1",
+            [secret],
+            |r| r.get(0),
+        )?;
         if known > 0 {
             // Coming back to a room wakes our signer again. Its gifts stay spent.
-            self.0.execute("UPDATE tries SET at = unixepoch() WHERE secret = ?1", [secret])?;
+            self.0.execute(
+                "UPDATE tries SET at = unixepoch() WHERE secret = ?1",
+                [secret],
+            )?;
             return Ok(());
         }
         let (day, hour): (i64, i64) = self.0.query_row(
@@ -85,21 +108,102 @@ impl Store {
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        ensure!(day < TRIES_PER_DAY && hour < TRIES_PER_HOUR, "Our signer is busy. Try again in an hour.");
-        self.0.execute("INSERT INTO tries(secret) VALUES (?1)", [secret])?;
+        ensure!(
+            day < TRIES_PER_DAY && hour < TRIES_PER_HOUR,
+            "Our signer is busy. Try again in an hour."
+        );
+        self.0
+            .execute("INSERT INTO tries(secret) VALUES (?1)", [secret])?;
         Ok(())
+    }
+
+    pub fn relay_status(&self, id: &str) -> Result<Option<(String, Option<String>)>> {
+        ensure!(is_hex(id, 32), "bad id");
+        Ok(self
+            .0
+            .query_row("SELECT state, tx FROM relays WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?)
+    }
+
+    /// Only canonical single-input withdrawals: proof -> pubSignals -> nullifierHashes[0].
+    pub fn check_withdrawal(data: &str) -> Result<()> {
+        ensure!(
+            data.len() <= MAX_RELAY
+                && data.len() >= NULLIFIER + 64
+                && data.starts_with("0xace97342")
+                && (data.len() - 10) % 64 == 0
+                && is_hex(&data[10..], data.len() - 10),
+            "bad withdrawal"
+        );
+        let word = |i: usize| &data[10 + i * 64..10 + (i + 1) * 64];
+        for (index, value) in [(0, 0x60), (11, 0x120), (12, 8), (13, 0x100), (21, 1)] {
+            ensure!(
+                word(index) == format!("{value:064x}"),
+                "bad withdrawal layout"
+            );
+        }
+        Ok(())
+    }
+
+    /// Queues a verified withdrawal. Serialize admission across concurrent preflights.
+    pub fn relay(&self, id: &str, data: &str) -> Result<(String, Option<String>)> {
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.0,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        if let Some(status) = self.relay_status(id)? {
+            return Ok(status);
+        }
+        Self::check_withdrawal(data)?;
+        let (waiting, duplicate): (i64, bool) = self.0.query_row(
+            "SELECT count(*), count(*) FILTER (WHERE substr(data, ?1, 64) = ?2 COLLATE NOCASE)
+             FROM relays WHERE state IN ('new', 'sent')",
+            params![NULLIFIER + 1, &data[NULLIFIER..NULLIFIER + 64]],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        ensure!(!duplicate, "This note already has a pending withdrawal.");
+        ensure!(
+            waiting < MAX_WAITING,
+            "Too many withdrawals are waiting. Try again in a minute."
+        );
+        self.0.execute(
+            "INSERT OR IGNORE INTO relays(id, data) VALUES (?1, ?2)",
+            params![id, data],
+        )?;
+        transaction.commit()?;
+        Ok(("new".into(), None))
+    }
+
+    /// The pool's public records: event logs, approved deposits and the approval service's public key.
+    /// Everyone gets the same pages, so asking says nothing about which payment is yours.
+    pub fn pool(&self, after: i64) -> Result<(Vec<Item>, bool)> {
+        self.page(
+            "SELECT seq, kind, data FROM pool WHERE seq > ?1 ORDER BY seq",
+            params![after],
+        )
     }
 
     /// Returns a page of items and whether more are waiting.
     pub fn get(&self, room: &str, after: i64) -> Result<(Vec<Item>, bool)> {
         ensure!(is_hex(room, 64), "bad room");
-        let mut q = self
-            .0
-            .prepare("SELECT seq, id, data FROM items WHERE room = ?1 AND seq > ?2 ORDER BY seq")?;
-        let mut rows = q.query(params![room, after])?;
+        self.page(
+            "SELECT seq, id, data FROM items WHERE room = ?1 AND seq > ?2 ORDER BY seq",
+            params![room, after],
+        )
+    }
+
+    fn page(&self, sql: &str, with: impl rusqlite::Params) -> Result<(Vec<Item>, bool)> {
+        let mut q = self.0.prepare(sql)?;
+        let mut rows = q.query(with)?;
         let (mut out, mut size) = (Vec::new(), 0);
         while let Some(r) = rows.next()? {
-            let item = Item { seq: r.get(0)?, id: r.get(1)?, data: r.get(2)? };
+            let item = Item {
+                seq: r.get(0)?,
+                id: r.get(1)?,
+                data: r.get(2)?,
+            };
             size += item.data.len();
             if size > PAGE_BYTES && !out.is_empty() {
                 return Ok((out, true));
@@ -119,12 +223,13 @@ mod tests {
         let s = Store::open(":memory:").unwrap();
         let (a, b) = ("a".repeat(64), "b".repeat(64));
         for i in 0..5 {
-            s.put(&a, &format!("{i:032x}"), &"x".repeat(MAX_ITEM)).unwrap();
+            s.put(&a, &format!("{i:032x}"), &"x".repeat(MAX_ITEM / 3))
+                .unwrap();
         }
         s.put(&a, &format!("{:032x}", 0), "changed").unwrap();
         let (page, more) = s.get(&a, 0).unwrap();
         assert_eq!((page.len(), more), (3, true));
-        assert_eq!(page[0].data.len(), MAX_ITEM);
+        assert_eq!(page[0].data.len(), MAX_ITEM / 3);
         let (rest, more) = s.get(&a, page[2].seq).unwrap();
         assert_eq!((rest.len(), more), (2, false));
         assert!(s.get(&b, 0).unwrap().0.is_empty());
@@ -136,8 +241,13 @@ mod tests {
         let (a, b) = ("a".repeat(64), "b".repeat(64));
         s.put(&a, &"1".repeat(32), "safe").unwrap();
         s.put(&b, &"1".repeat(32), "gone").unwrap();
-        s.0.execute("UPDATE items SET at = at - 40 * 24 * 3600", []).unwrap();
-        s.0.execute("INSERT INTO items(room, id, data) VALUES (?1, 'x', 'new')", [&a]).unwrap();
+        s.0.execute("UPDATE items SET at = at - 40 * 24 * 3600", [])
+            .unwrap();
+        s.0.execute(
+            "INSERT INTO items(room, id, data) VALUES (?1, 'x', 'new')",
+            [&a],
+        )
+        .unwrap();
         s.put(&a, &"2".repeat(32), "newer").unwrap();
         assert_eq!(s.get(&a, 0).unwrap().0.len(), 3);
         assert!(s.get(&b, 0).unwrap().0.is_empty());
@@ -155,11 +265,46 @@ mod tests {
         s.invite(&"a".repeat(43)).unwrap();
         assert!(s.invite("short").is_err());
 
-        s.0.execute("UPDATE tries SET fund = 1, at = at - 90000", []).unwrap();
+        s.0.execute("UPDATE tries SET fund = 1, at = at - 90000", [])
+            .unwrap();
         s.invite(&"b".repeat(43)).unwrap();
         s.invite(&"a".repeat(43)).unwrap();
-        let paid: i64 = s.0.query_row("SELECT fund FROM tries WHERE secret = ?1", ["a".repeat(43)], |r| r.get(0)).unwrap();
+        let paid: i64 =
+            s.0.query_row(
+                "SELECT fund FROM tries WHERE secret = ?1",
+                ["a".repeat(43)],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(paid, 1);
+    }
+
+    #[test]
+    fn queues_a_withdrawal_once() {
+        let s = Store::open(":memory:").unwrap();
+        let id = "1".repeat(32);
+        let withdrawal = |n: i64| {
+            let mut words = [0; 23];
+            words[0] = 0x60;
+            words[11..14].copy_from_slice(&[0x120, 8, 0x100]);
+            words[21..].copy_from_slice(&[1, n]);
+            format!("0xace97342{}", words.map(|w| format!("{w:064x}")).concat())
+        };
+        assert!(s.relay(&id, "0xabcd").is_err());
+        assert_eq!(s.relay(&id, &withdrawal(1)).unwrap(), ("new".into(), None));
+        assert!(s.relay(&"2".repeat(32), &withdrawal(1)).is_err());
+        s.0.execute("UPDATE relays SET state = 'done', tx = '0x1'", [])
+            .unwrap();
+        for i in 2..MAX_WAITING + 2 {
+            s.relay(&format!("{i:032x}"), &withdrawal(i)).unwrap();
+        }
+        assert!(s.relay(&"f".repeat(32), &withdrawal(99)).is_err());
+        assert_eq!(
+            s.relay(&id, "0xffff").unwrap(),
+            ("done".into(), Some("0x1".into()))
+        );
+        assert!(s.relay(&"2".repeat(32), "abcd").is_err());
+        assert!(s.relay("nope", "0xabcd").is_err());
     }
 
     #[test]

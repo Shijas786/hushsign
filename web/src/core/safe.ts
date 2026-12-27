@@ -2,6 +2,7 @@ import {
   concat, keccak256, slice, encodeFunctionData, hashTypedData, isAddressEqual, parseAbi, parseEventLogs,
   recoverAddress, size, zeroAddress, encodePacked, hexToBigInt, getAddress, decodeFunctionData, erc20Abi, isAddress, type Address, type Hex, type TransactionReceipt,
 } from 'viem';
+import { ENTRYPOINT, NATIVE } from './pool';
 
 export const CHAIN_ID = 97;
 const FACTORY: Address = '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67';
@@ -37,8 +38,13 @@ export const isUsdt = (a: unknown) => typeof a === 'string' && isAddress(a) && i
 const batchAbi = parseAbi(['function multiSend(bytes transactions) payable']);
 
 export type Payee = { to: Address; value: string; name?: string };
-/** With `pays`, `to` is the batch contract and `value` is the total. Without `token`, the payment is in BNB. */
-export type Payment = { safe: Address; to: Address; value: string; nonce: number; pays?: Payee[]; token?: Address };
+/** One private payout: the pool deposit the Safe makes, and the two secrets that show signers who it is for. */
+export type Note = { data: Hex; secret: Hex; deposit: Hex };
+/**
+ * With `pays`, `to` is the batch contract and `value` is the total. Without `token`, the payment is in BNB.
+ * With `notes`, each person in `pays` gets a private note in the pool instead of a direct transfer.
+ */
+export type Payment = { safe: Address; to: Address; value: string; nonce: number; pays?: Payee[]; token?: Address; notes?: Note[] };
 export const unit = (p: { token?: Address }) => (p.token ? 'USDT' : 'BNB');
 
 export const paying = (payees: Payee[], token?: Address): Pick<Payment, 'to' | 'value' | 'pays' | 'token'> => ({
@@ -67,8 +73,68 @@ export function readTransfer(data: Hex): Payee | null {
   }
 }
 
+/** Each deposit adds about 1.1 KB, and a slip has to fit in one sealed message. */
+export const MAX_PRIVATE = 5;
+const depositAbi = parseAbi([
+  'struct Proof { uint256[2] pA; uint256[2][2] pB; uint256[2] pC; uint256[4] pubSignals; }',
+  'struct NoteData { bytes32 hint; bytes data; }',
+  'function deposit(Proof proof, NoteData noteData, bytes aspCiphertext) payable',
+]);
+
+/** Reads a pool deposit back, or null if the call is anything else. The commitment hides who it is for. */
+export function readDeposit(data: Hex) {
+  try {
+    const { args } = decodeFunctionData({ abi: depositAbi, data });
+    if (encodeFunctionData({ abi: depositAbi, args }) !== data.toLowerCase()) return null;
+    const [commitment, asset, value, context] = args[0].pubSignals;
+    if (args[1].data === '0x' || args[2] === '0x') return null;
+    if (asset !== BigInt(NATIVE) && asset !== BigInt(USDT)) return null;
+    return { commitment, value, context, noteData: args[1], token: asset === BigInt(USDT) ? USDT : undefined };
+  } catch {
+    return null;
+  }
+}
+
+const allow = (total: bigint) => encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [ENTRYPOINT, total] });
+const row = (to: Address, value: bigint, data: Hex) =>
+  encodePacked(['uint8', 'address', 'uint256', 'uint256', 'bytes'], [0, to, value, BigInt(size(data)), data]);
+
+/** USDT is approved for exactly the total first, so the pool can never take more. */
+function privateBatch(notes: Pick<Note, 'data'>[], values: bigint[], token?: Address): Hex {
+  const total = values.reduce((n, v) => n + v, 0n);
+  return encodeFunctionData({ abi: batchAbi, args: [concat([
+    ...(token ? [row(token, 0n, allow(total))] : []),
+    ...notes.map((n, i) => row(ENTRYPOINT, token ? 0n : values[i], n.data)),
+  ])] });
+}
+
+/** Reads a private payroll back from the chain. It shows the amounts, never the people. */
+export function readPrivate(data: Hex): { notes: Note[]; pays: Payee[]; token?: Address } | null {
+  try {
+    const [packed] = decodeFunctionData({ abi: batchAbi, data }).args;
+    const calls: Hex[] = [];
+    for (let i = 0; i < size(packed);) {
+      const length = Number(hexToBigInt(slice(packed, i + 53, i + 85, { strict: true })));
+      calls.push(slice(packed, i + 85, i + 85 + length, { strict: true }));
+      i += 85 + length;
+    }
+    const token = readDeposit(calls.at(-1)!)?.token;
+    const notes = calls.slice(token ? 1 : 0).map((d) => ({ data: d, secret: '0x' as Hex, deposit: '0x' as Hex }));
+    const found = notes.map((n) => readDeposit(n.data)!);
+    if (!found.length || found.some((d) => d.token !== token)) return null;
+    const values = found.map((d) => d.value);
+    return privateBatch(notes, values, token) === data.toLowerCase()
+      ? { notes, pays: values.map((v) => ({ to: zeroAddress, value: v.toString() })), ...(token && { token }) } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What the Safe is asked to do. Only a payroll uses a delegate call, and only to the batch contract. */
 function order(p: Payment) {
+  if (p.notes) {
+    return { to: BATCH, value: 0n, data: privateBatch(p.notes, p.pays!.map((x) => BigInt(x.value)), p.token), operation: 1 };
+  }
   if (!p.pays) {
     return p.token ? { to: p.token, value: 0n, data: transfer(p.to, p.value), operation: 0 }
       : { to: p.to, value: BigInt(p.value), data: '0x' as Hex, operation: 0 };

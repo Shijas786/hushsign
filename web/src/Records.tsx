@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, Check, Fingerprint, Globe, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, Check, Fingerprint, Globe, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { formatEther, type Hex } from 'viem';
 import { exitIp, homeIp, tryBypass, type Call } from './core/net';
 import { unit } from './core/safe';
@@ -50,14 +50,14 @@ export function Routing() {
     <div className="tests">
       <section>
         <h3><Globe />IP visibility</h3>
-        <p>Compare the IP this site sees with the service IP used for BNB Chain calls.</p>
+        <p>Compare the IP this site sees with the service’s outbound IP, measured via ipify.</p>
         <Act secondary id="ips" busy="Asking through Nym…" run={async () => {
           setIps(undefined);
           const [you, chain] = await Promise.all([homeIp(), exitIp()]);
           if (!you || !chain) throw new Error('Both addresses are needed to compare IPs.');
           setIps({ you, chain });
         }}>Compare IPs</Act>
-        {ips && <div className="result" id="ip-result" role="status">This site: <code>{ips.you}</code><br/>BNB Chain: <code>{ips.chain}</code>
+        {ips && <div className="result" id="ip-result" role="status">This site: <code>{ips.you}</code><br/>Relay: <code>{ips.chain}</code>
           <p>{ips.you === ips.chain ? 'These match. Your IP is not hidden.' : 'These IP addresses differ.'}</p></div>}
       </section>
       <section>
@@ -90,6 +90,7 @@ function Receipt({proof, tx}: {proof: Proof; tx: string}) {
       <dt>Block</dt><dd><a href={scan('tx', tx)} rel="noreferrer" target="_blank">{proof.block.toString()} <ArrowUpRight size={15}/></a></dd>
     </dl>
     {proof.pays && <Payees payment={proof}/>}
+    {proof.notes && <p className="hint"><LockKeyhole />The people paid are not shown on chain. The Safe and the amounts are.</p>}
     <div className="tear"/>
     <b>{proof.signers.length} valid signatures</b> · {proof.threshold} of {proof.owners.length} required
     {proof.signers.map((a) => <div className="row signer" key={a}><Check size={16}/><code>{a}</code></div>)}
@@ -118,7 +119,7 @@ export function Verify({initial}: {initial: string}) {
       {proof ? <Receipt proof={proof} tx={tx}/> : <div className="paper blank">
         <Fingerprint size={50} strokeWidth={1.2} />
         <h2>Payment record</h2>
-        <p>Check a transaction to see the confirmed amount, recipient and approving wallets.</p>
+        <p>Check the amount and approvals. Public slips show recipients. Private slips show pool deposits instead.</p>
       </div>}
     </div>
   </main>;

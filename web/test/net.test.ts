@@ -163,6 +163,14 @@ test.each([
   expect(raws.map((r) => [r.via, price(r.raw)])).toEqual([['eth_sendRawTransaction', 100000000n]]);
 });
 
+test('emergency exits are paid by the payee, even if sponsorship is available', async () => {
+  const raws = bnbChain(() => ({ result: { sponsorable: true } }));
+  const { chain } = await load();
+  expect((await settle(chain.send(me, call, false))).value?.status).toBe('success');
+  expect(sent().flatMap((m) => m.calls).some((c) => c.method.startsWith('pm_'))).toBe(false);
+  expect(raws.map((r) => [r.via, price(r.raw)])).toEqual([['eth_sendRawTransaction', 100000000n]]);
+});
+
 test('a transaction too large for free gas is paid by the signer', async () => {
   const raws = bnbChain((m) => ({ result: m === 'pm_isSponsorable' ? { sponsorable: true } : '0x' }));
   const { chain } = await load();

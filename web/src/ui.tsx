@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AlertCircle, Check, Copy as CopyIcon, Mail, Radio, X } from 'lucide-react';
-import { formatEther } from 'viem';
+import { formatEther, zeroAddress } from 'viem';
 import { unit, type Payment } from './core/safe';
 import { netState, watchNet } from './core/net';
 
@@ -77,10 +77,10 @@ export function Act({ children, run, onBusy, id, busy = 'Travelling through Nymâ
   </div>;
 }
 
-export function Payees({payment}: {payment: Pick<Payment, 'pays' | 'token'>}) {
+export function Payees({payment}: {payment: Pick<Payment, 'pays' | 'token' | 'notes'>}) {
   const list = payment.pays ?? [];
-  return <ol className="payees" aria-label={`${list.length} people paid`}>{list.map((p) => <li key={p.to}>
-    <span>{p.name && <b>{p.name.slice(0, 24)}</b>}<code>{p.to}</code></span>
+  return <ol className="payees" aria-label={`${list.length} people paid`}>{list.map((p, i) => <li key={i}>
+    <span>{p.name && <b>{p.name.slice(0, 24)}</b>}{payment.notes && p.to === zeroAddress ? <b>Private note {i + 1}</b> : <code>{p.to}</code>}</span>
     <span>{formatEther(BigInt(p.value))} {unit(payment)}</span>
   </li>)}</ol>;
 }

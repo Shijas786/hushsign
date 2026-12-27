@@ -1,6 +1,6 @@
-import { getAddress, isAddress, isAddressEqual, isHash, isHex, verifyMessage, type Address, type Hex } from 'viem';
+import { getAddress, isAddress, isAddressEqual, isHash, isHex, verifyMessage, zeroAddress, type Address, type Hex } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';
-import { BATCH, isUsdt, MAX_PAYEES, paymentHash, safeTypedData, signedBy, type Payment } from './safe';
+import { BATCH, isUsdt, MAX_PAYEES, MAX_PRIVATE, readDeposit, paymentHash, safeTypedData, signedBy, type Payment } from './safe';
 
 export type Entry =
   | { kind: 'open' }
@@ -33,9 +33,25 @@ const amount = (v: unknown) => typeof v === 'string' && /^\d{1,60}$/.test(v);
 
 /** The total and destination shown on a payroll slip must be the ones its list adds up to. */
 const goodList = (p: Payment) => p.pays === undefined || (
-  Array.isArray(p.pays) && p.pays.length > 1 && p.pays.length <= MAX_PAYEES && isAddressEqual(p.to, BATCH) &&
+  Array.isArray(p.pays) && p.pays.length > (p.notes ? 0 : 1) && p.pays.length <= MAX_PAYEES && isAddressEqual(p.to, BATCH) &&
   p.pays.every((x) => isAddress(x?.to) && amount(x.value) && (x.name === undefined || typeof x.name === 'string')) &&
   p.pays.reduce((n, x) => n + BigInt(x.value), 0n) === BigInt(p.value));
+
+/** Each deposit must be for the amount and currency on its line. Who it is for is checked before signing. */
+export function validPrivatePayment(p: Payment) {
+  if (!Array.isArray(p.notes) || !p.pays || !amount(p.value) || !goodList(p) ||
+    (p.token !== undefined && !isUsdt(p.token)) || p.notes.length > MAX_PRIVATE || p.notes.length !== p.pays.length) return false;
+  const commitments = new Set<bigint>();
+  const people = new Set<string>();
+  return p.notes.every((n, i) => {
+    const person = p.pays![i].to.toLowerCase();
+    const d = isHex(n?.data) && isHash(n.secret) && isHash(n.deposit) ? readDeposit(n.data) : null;
+    if (!d || d.value === 0n || people.has(person) || person === zeroAddress || commitments.has(d.commitment)) return false;
+    people.add(person);
+    commitments.add(d.commitment);
+    return d.value === BigInt(p.pays![i].value) && Boolean(d.token) === Boolean(p.token);
+  });
+}
 
 function wellFormed(e: Entry): boolean {
   switch (e?.kind) {
@@ -45,7 +61,8 @@ function wellFormed(e: Entry): boolean {
     case 'propose': {
       const p = e.payment;
       return typeof e.note === 'string' && isAddress(p?.safe) && isAddress(p.to) &&
-        amount(p.value) && Number.isSafeInteger(p.nonce) && p.nonce >= 0 && (p.token === undefined || isUsdt(p.token)) && goodList(p);
+        amount(p.value) && Number.isSafeInteger(p.nonce) && p.nonce >= 0 && (p.token === undefined || isUsdt(p.token)) &&
+        (p.notes === undefined ? goodList(p) : validPrivatePayment(p));
     }
     case 'sign': return isHash(e.hash) && isHex(e.sig) && e.sig.length === 132;
     case 'refuse': return isHash(e.hash);

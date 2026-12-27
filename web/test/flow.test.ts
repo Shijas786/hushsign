@@ -240,3 +240,18 @@ test('only the person who opened the room can create its Safe', async () => {
   await expect(ben.do((r) => r.createSafe(1))).rejects.toThrow('Only the person who opened');
   expect(safes.size).toBe(0);
 });
+
+test('a tampered private slip never gets a signature or a mailbox entry', async () => {
+  const { ana, ben, safe } = await team();
+  bnb.set(safe, 10n);
+  const people = [{ to: person(), value: '5' }, { to: person(), value: '3' }];
+  await ana.do((r) => r.propose(people, 'Payroll'));
+  await until(() => ben.seen.r.room.slips.length === 1);
+  const slip = last(ben);
+  const before = box.length;
+  const notes = people.map(() => ({ data: '0x1234' as Hex, secret: keccak256('0x01'), deposit: keccak256('0x02') }));
+  await expect(ben.do((r) => r.sign({ ...slip, payment: { ...slip.payment, notes } }))).rejects.toThrow('private note');
+  await expect(ben.do((r) => r.sign({ ...slip, hash: keccak256('0x00') }))).rejects.toThrow('no longer matches');
+  expect(box).toHaveLength(before);
+  expect(last(ben).sigs).toEqual([]);
+});

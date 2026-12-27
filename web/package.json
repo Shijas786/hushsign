@@ -9,19 +9,25 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "report": "node report/run.mjs",
-    "cosigner": "esbuild cosigner/main.ts --bundle --platform=node --format=esm --outfile=dist-cosigner/cosigner.mjs"
+    "cosigner": "esbuild cosigner=cosigner/main.ts pool=cosigner/pool.ts --bundle --platform=node --format=esm --out-extension:.js=.mjs --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\" --outdir=dist-cosigner"
   },
   "dependencies": {
+    "@0xbow/privacy-pools-v2-sdk": "1.1.0",
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@fontsource-variable/newsreader": "^5.3.1",
     "@fontsource/caveat": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@nymproject/sdk-full-fat": "1.4.1",
+    "buffer": "6.0.3",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "viem": "2.58.15"
+  },
+  "overrides": {
+    "bfj": "7.0.2",
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@types/node": "22.19.1",

@@ -1,5 +1,6 @@
 //! Forwards a small set of BNB Chain calls. The node sees this server, and this
 //! server sees a Nym address, so neither learns the caller's IP.
+use crate::store::Store;
 use anyhow::{bail, ensure, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -11,6 +12,7 @@ const ALLOWED: &[&str] = &[
     "eth_estimateGas",
     "eth_gasPrice",
     "eth_getBalance",
+    "eth_getBlockByNumber",
     "eth_getCode",
     "eth_getStorageAt",
     "eth_getTransactionByHash",
@@ -22,6 +24,13 @@ const ALLOWED: &[&str] = &[
 ];
 const MAX_CALLS: usize = 8;
 const MAX_REPLY: usize = 48 * 1024;
+
+#[derive(serde::Deserialize)]
+struct PoolRelay {
+    contract: String,
+    // The relay pays msg.sender. USDT rejects the default zero sender in eth_call.
+    sender: String,
+}
 
 #[derive(Clone)]
 pub struct Relay {
@@ -38,37 +47,94 @@ pub struct Fuel {
 }
 
 pub fn check(calls: &[Value]) -> Result<()> {
-    ensure!(!calls.is_empty() && calls.len() <= MAX_CALLS, "bad number of calls");
+    ensure!(
+        !calls.is_empty() && calls.len() <= MAX_CALLS,
+        "bad number of calls"
+    );
     for c in calls {
-        ensure!(c["method"].as_str().is_some_and(|m| ALLOWED.contains(&m)), "that call is not allowed");
+        ensure!(
+            c["method"].as_str().is_some_and(|m| ALLOWED.contains(&m)),
+            "that call is not allowed"
+        );
         ensure!(c["params"].is_array(), "bad params");
+        if c["method"] == "eth_getBlockByNumber" {
+            ensure!(
+                c["params"] == json!(["finalized", false]),
+                "only finalized headers are allowed"
+            );
+        }
     }
     Ok(())
 }
 
 impl Relay {
+    /// Verify the proof against the live pool before consuming a queue slot.
+    pub async fn withdrawal(
+        &self,
+        database: &str,
+        id: &str,
+        data: &str,
+    ) -> Result<(String, Option<String>)> {
+        Store::check_withdrawal(data)?;
+        let pool: PoolRelay = serde_json::from_str(include_str!("../../web/src/core/relay.json"))?;
+        let results = self.ask_nodes(&[
+            json!({"method":"eth_getCode","params":[pool.contract,"latest"]}),
+            json!({"method":"eth_call","params":[{"from":pool.sender,"to":pool.contract,"data":data,"gas":"0x1e8480"},"latest"]}),
+        ]).await?;
+        ensure!(
+            results[0]["result"]
+                .as_str()
+                .is_some_and(|code| code.len() > 2),
+            "The pool is unavailable."
+        );
+        ensure!(
+            results[1]["result"] == "0x",
+            "The pool could not verify the withdrawal. Refresh and try again."
+        );
+        Store::open(database)?.relay(id, data)
+    }
+
     pub fn new(nodes: Vec<String>, fuel: Option<Fuel>) -> Result<Self> {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(5)).build()?;
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()?;
         Ok(Self { http, nodes, fuel })
     }
 
     /// The address BNB Chain nodes see for every relayed call.
     pub async fn exit_ip(&self) -> Result<String> {
-        let ip = self.http.get("https://api.ipify.org").send().await?.error_for_status()?.text().await?;
+        let ip = self
+            .http
+            .get("https://api.ipify.org")
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
         Ok(ip.trim().parse::<std::net::IpAddr>()?.to_string())
     }
 
     async fn sponsor(&self, call: &Value) -> Value {
         let failed = || json!({ "error": { "code": -32000, "message": "Free gas is not available right now." } });
-        let Some(fuel) = &self.fuel else { return failed() };
+        let Some(fuel) = &self.fuel else {
+            return failed();
+        };
         let method = match call["method"].as_str() {
             Some("pm_sendRawTransaction") => "eth_sendRawTransaction",
             _ => "pm_isSponsorable",
         };
         let ask = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": call["params"]});
-        let sent = self.http.post(&fuel.url).header("X-MegaFuel-Policy-Uuid", &fuel.policy).json(&ask).send().await;
+        let sent = self
+            .http
+            .post(&fuel.url)
+            .header("X-MegaFuel-Policy-Uuid", &fuel.policy)
+            .json(&ask)
+            .send()
+            .await;
         let Ok(res) = sent else { return failed() };
-        let Ok(r) = res.json::<Value>().await else { return failed() };
+        let Ok(r) = res.json::<Value>().await else {
+            return failed();
+        };
         match (r.get("error"), r.get("result")) {
             (Some(e), _) => json!({ "error": e }),
             (_, Some(v)) => json!({ "result": v }),
@@ -81,10 +147,19 @@ impl Relay {
         check(&calls)?;
         let sponsored = |c: &Value| c["method"].as_str().is_some_and(|m| m.starts_with("pm_"));
         let plain: Vec<Value> = calls.iter().filter(|c| !sponsored(c)).cloned().collect();
-        let mut answers = if plain.is_empty() { vec![] } else { self.ask_nodes(&plain).await? }.into_iter();
+        let mut answers = if plain.is_empty() {
+            vec![]
+        } else {
+            self.ask_nodes(&plain).await?
+        }
+        .into_iter();
         let mut out = Vec::new();
         for c in &calls {
-            out.push(if sponsored(c) { self.sponsor(c).await } else { answers.next().unwrap_or_default() });
+            out.push(if sponsored(c) {
+                self.sponsor(c).await
+            } else {
+                answers.next().unwrap_or_default()
+            });
         }
         Ok(out)
     }
@@ -97,13 +172,20 @@ impl Relay {
             .map(|(id, c)| json!({"jsonrpc": "2.0", "id": id, "method": c["method"], "params": c["params"]}))
             .collect();
         for node in &self.nodes {
-            let Ok(mut res) = self.http.post(node).json(&batch).send().await else { continue };
+            let Ok(mut res) = self.http.post(node).json(&batch).send().await else {
+                continue;
+            };
             let mut body = Vec::new();
             while let Ok(Some(part)) = res.chunk().await {
-                ensure!(body.len() + part.len() <= MAX_REPLY, "the answer is too large");
+                ensure!(
+                    body.len() + part.len() <= MAX_REPLY,
+                    "the answer is too large"
+                );
                 body.extend_from_slice(&part);
             }
-            let Ok(Value::Array(mut out)) = serde_json::from_slice(&body) else { continue };
+            let Ok(Value::Array(mut out)) = serde_json::from_slice(&body) else {
+                continue;
+            };
             if out.len() != calls.len() {
                 continue;
             }
@@ -132,5 +214,8 @@ mod tests {
         assert!(check(&[]).is_err());
         assert!(check(&vec![call("eth_call"); 9]).is_err());
         assert!(check(&[json!({"method": "eth_call"})]).is_err());
+        let block = |full| json!({"method": "eth_getBlockByNumber", "params": ["finalized", full]});
+        assert!(check(&[block(false)]).is_ok());
+        assert!(check(&[block(true)]).is_err());
     }
 }

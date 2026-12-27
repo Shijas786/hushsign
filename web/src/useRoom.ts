@@ -4,7 +4,7 @@ import { client, readSafe, send } from './core/chain';
 import { me, savedRooms } from './core/local';
 import { mailGet, mailPut } from './core/net';
 import { buildRoom, emptyRoom, funds, nextNonce, pack, signPayment, slipStatus, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
-import { createdSafe, createSafeCall, executeCall, paymentHash, paying, unit, type Payee } from './core/safe';
+import { BATCH, createdSafe, createSafeCall, executeCall, paymentHash, paying, unit, type Payee } from './core/safe';
 import { open, randomHex, roomKeys, seal, type RoomKeys } from './core/seal';
 import { knownSafe } from './core/verify';
 
@@ -114,9 +114,12 @@ export function useRoom(secret: string) {
       await post({ kind: 'safe', safe: made }, stage);
       return made;
     },
-    propose: async (payees: Payee[], note: string, stage?: Stage, token?: Address) => {
+    propose: async (payees: Payee[], note: string, stage?: Stage, token?: Address, hidden?: boolean) => {
       if (!address) throw new Error('Open a Safe first.');
-      const order = paying(payees, token);
+      const order = { ...paying(payees, token), ...(hidden && {
+        to: BATCH, value: payees.reduce((n, p) => n + BigInt(p.value), 0n).toString(), pays: payees,
+        notes: await (await import('./core/private')).makeNotes(account, payees, token, stage),
+      }) };
       // If someone else's slip reached the mailbox first with the same number, take the next one.
       for (let i = 0; i < 5; i++) {
         const [s] = await Promise.all([readSafe(address), collect()]);
@@ -129,8 +132,16 @@ export function useRoom(secret: string) {
       }
       throw new Error('Others are adding payments right now. Try again.');
     },
-    sign: async (slip: Slip, stage?: Stage) =>
-      post({ kind: 'sign', hash: slip.hash, sig: await signPayment(account, slip.payment) }, stage),
+    sign: async (slip: Slip, stage?: Stage) => {
+      // The chain hides who a private note is for, so never sign one that does not match the slip.
+      if (slip.payment.notes && !await (await import('./core/private')).notesMatch(slip.payment)) {
+        throw new Error('A private note does not match the person or amount on this slip. Refuse it.');
+      }
+      if (slip.hash !== paymentHash(slip.payment) || slip.payment.safe !== address) {
+        throw new Error('The Safe transaction no longer matches this slip. Refuse it.');
+      }
+      await post({ kind: 'sign', hash: slip.hash, sig: await signPayment(account, slip.payment) }, stage);
+    },
     refuse: (slip: Slip, stage?: Stage) => post({ kind: 'refuse', hash: slip.hash }, stage),
     pay: async (slip: Slip, stage?: Stage): Promise<Hex> => {
       const s = await readSafe(slip.payment.safe);

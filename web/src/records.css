@@ -70,3 +70,16 @@
   .seen th,.seen td { padding:12px 8px 12px 0; vertical-align:top }
   .seen thead th { font-size:12px }
 }
+.fee { display:grid; grid-template-columns:1fr auto; gap:6px 16px; margin:0; font-size:15px }
+.fee dt { color:var(--mute) }
+.fee dd { margin:0; overflow-wrap:anywhere; text-align:right }
+.private-pay { max-width:680px }
+.private-pay .paper { margin-bottom:22px; padding:clamp(20px,4vw,36px) }
+.private-pay h3,#pay-me { overflow-wrap:anywhere }
+.private-pay summary { cursor:pointer }
+.private-pay details[open] p { margin:12px 0 }
+.private-pay #taken-out { color:var(--green); margin:20px 0 }
+@media(max-width:480px) {
+  .fee { grid-template-columns:1fr minmax(0,1.2fr) }
+  .fee dt small { display:block }
+}
