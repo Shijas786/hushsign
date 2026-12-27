@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 pub const MAX_ITEM: usize = 24 * 1024;
@@ -115,9 +115,21 @@ impl Store {
         Ok(())
     }
 
+    pub fn relay_status(&self, id: &str) -> Result<Option<(String, Option<String>)>> {
+        ensure!(is_hex(id, 32), "bad id");
+        Ok(self
+            .0
+            .query_row("SELECT state, tx FROM relays WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?)
+    }
+
     /// Queues a private withdrawal for the pool service and says how it is going. Safe to resend.
     pub fn relay(&self, id: &str, data: &str) -> Result<(String, Option<String>)> {
-        ensure!(is_hex(id, 32), "bad id");
+        if let Some(status) = self.relay_status(id)? {
+            return Ok(status);
+        }
         ensure!(
             data.len() <= MAX_RELAY && data.strip_prefix("0x").is_some_and(|d| is_hex(d, d.len())),
             "bad withdrawal"
@@ -135,11 +147,8 @@ impl Store {
             "INSERT OR IGNORE INTO relays(id, data) VALUES (?1, ?2)",
             params![id, data],
         )?;
-        Ok(self
-            .0
-            .query_row("SELECT state, tx FROM relays WHERE id = ?1", [id], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })?)
+        self.relay_status(id)?
+            .ok_or_else(|| anyhow::anyhow!("missing withdrawal"))
     }
 
     /// The pool's public records: event logs, approved deposits and the approval service's public key.
@@ -252,6 +261,10 @@ mod tests {
         assert_eq!(s.relay(&id, "0xabcd").unwrap(), ("new".into(), None));
         s.0.execute("UPDATE relays SET state = 'done', tx = '0x1'", [])
             .unwrap();
+        for i in 2..MAX_WAITING + 2 {
+            s.relay(&format!("{i:032x}"), "0xabcd").unwrap();
+        }
+        assert!(s.relay(&"f".repeat(32), "0xabcd").is_err());
         assert_eq!(
             s.relay(&id, "0xffff").unwrap(),
             ("done".into(), Some("0x1".into()))
