@@ -29,7 +29,7 @@ function Invite() {
 function Identity({r, backup}: {r: RoomModel; backup: () => void}) {
   const [balance, setBalance] = useState<bigint>();
   return <section className="wallet">
-    <h3><Wallet />Your browser wallet</h3>
+    <h3><Wallet />Your signing wallet</h3>
     <div className="row"><code id="me">{r.account.address}</code><Copy value={r.account.address} /></div>
     <p>Keep test BNB here for private deposits or when MegaFuel is unavailable. Back up your key before clearing browser data.</p>
     <button id="open-backup" className="secondary" onClick={backup}><Download />Back up wallet</button>
@@ -178,13 +178,15 @@ export function RoomPage({secret}: {secret: string}) {
   useAlerts(r);
   const [modal, setModal] = useState<'invite' | 'payment' | 'backup'>();
   const [ledger, setLedger] = useState(0);
+  const [saveProblem, setSaveProblem] = useState('');
   const saved = savedRooms().find((item) => item.secret === secret);
   const trial = saved?.trial;
   const close = () => setModal(undefined);
   const mine = r.room.members.some((m) => m.address === r.account.address);
   const owner = r.safe?.owners.some((a) => isAddressEqual(a, r.account.address));
   useEffect(() => {
-    if (r.loaded) saveRoom({...savedRooms().find((item) => item.secret === secret), secret, name: r.address ? 'Safe ' + short(r.address) : 'Signing room'});
+    if (r.loaded) void saveRoom({secret, name: r.address ? 'Safe ' + short(r.address) : 'Signing room'})
+      .catch(() => setSaveProblem('Could not save this room. Keep your private invitation link and reload.'));
   }, [r.loaded, r.address, secret]);
 
   if (!r.loaded) return <main className="loader">
@@ -203,6 +205,7 @@ export function RoomPage({secret}: {secret: string}) {
       </div>
     </div>
     {r.problem && <Problem message={r.problem} />}
+    {saveProblem && <Problem message={saveProblem} />}
     {r.chainProblem && <Problem message={r.chainProblem} />}
     {!trial && saved?.opened && !r.room.slips.length && (!r.safe || owner) && <PayrollSteps r={r} joined={mine}/>}
     <div className="desk">

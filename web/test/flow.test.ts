@@ -9,6 +9,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { BATCH, readBatch, readTransfer, safeAbi, safeTypedData, USDT } from '../src/core/safe';
 import { newSecret } from '../src/core/seal';
+import { lockWallet, protectWallet } from '../src/core/local';
 import { slipStatus } from '../src/core/room';
 import { useRoom } from '../src/useRoom';
 
@@ -118,9 +119,9 @@ const pages: (() => void)[] = [];
 /** Opens the room as one signer, with that person's own key in browser storage. */
 async function openAs(secret: string, opened = false) {
   const key = generatePrivateKey();
+  lockWallet();
   localStorage.clear();
-  localStorage.setItem('hushsign.key', key);
-  localStorage.setItem('hushsign.rooms', JSON.stringify([{ secret, name: '', opened }]));
+  await protectWallet('test password', { key, rooms: [{ secret, name: '', opened }] });
   const seen = {} as { r: Model };
   const Page = () => { seen.r = useRoom(secret); return null; };
   const root = createRoot(document.createElement('div'));
