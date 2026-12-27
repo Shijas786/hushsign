@@ -25,11 +25,11 @@ function toPayees(rows: Row[]): Payee[] {
 
 export function NewPayment({r, done}: {r: RoomModel; done: () => void}) {
   const [busy, setBusy] = useState(false);
-  const [team, setTeam] = useState(false);
+  const [team, setTeam] = useState(true);
   const [one, setOne] = useState(blank);
   const [rows, setRows] = useState([blank(), blank()]);
   const [note, setNote] = useState('');
-  const [usdt, setUsdt] = useState(false);
+  const [usdt, setUsdt] = useState(!r.safe!.balance && !!r.safe!.usdt);
   const [hidden, setHidden] = useState(true);
   useEffect(() => { if (hidden) import('./core/private').then((m) => m.warm(), () => {}); }, [hidden]);
   const most = hidden ? MAX_PRIVATE : MAX_PAYEES;
@@ -61,7 +61,7 @@ export function NewPayment({r, done}: {r: RoomModel; done: () => void}) {
     </div>
     {hidden && <p className="hint"><span>Each person must enable <a href="#/pay" target="_blank" rel="noreferrer">Private pay</a> first. They withdraw their own note later, less 0.1% and estimated gas. The signer sending the deposit may need test BNB.</span></p>}
     {team ? <>
-      <p className="hint">Everyone is paid in one transaction. You can paste a list from a spreadsheet: name, address, amount.</p>
+      <p className="hint">{hidden ? 'The Safe deposits one note per payee in a single transaction.' : 'Everyone is paid in one transaction.'} Paste rows from a spreadsheet: name, address, amount.</p>
       <div className="payroll" onPaste={paste}>
         {rows.map((x, i) => <fieldset key={i} disabled={busy}>
           <legend className="sr">Person {i + 1}</legend>
@@ -80,8 +80,8 @@ export function NewPayment({r, done}: {r: RoomModel; done: () => void}) {
       <label>Recipient address<input disabled={busy} id="to" placeholder="0x…" spellCheck={false} value={one.to} onChange={(e) => setOne({ ...one, to: e.target.value.trim() })} /></label>
       <label>Amount in test {coin}<input disabled={busy} id="amount" inputMode="decimal" placeholder="0.00" value={one.amount} onChange={(e) => setOne({ ...one, amount: e.target.value.trim() })} /></label>
     </>}
-    <label>Private note <small>· Optional</small><textarea disabled={busy} id="note" maxLength={280} value={note} placeholder="What’s this payment for?" onChange={(e) => setNote(e.target.value)} /></label>
-    <p className="hint"><LockKeyhole />{team ? 'Names and notes' : 'Notes'} are encrypted for the room. {hidden ? 'BNB Chain sees the Safe and each amount, not who is paid.' : 'Wallets and amounts are public.'}</p>
+    <label>Room memo <small>· Optional</small><textarea disabled={busy} id="note" maxLength={280} value={note} placeholder="What’s this payment for?" onChange={(e) => setNote(e.target.value)} /></label>
+    <p className="hint"><LockKeyhole />{team ? 'Names and memos' : 'Memos'} are encrypted for the room. {hidden ? 'BNB Chain sees the Safe and each amount, not who is paid.' : 'Wallets and amounts are public.'}</p>
     <Act id="propose" onBusy={setBusy} busy="Checking the payment number…" run={async (stage) => {
       if (team && rows.length > most) throw new Error(`One ${hidden ? 'private ' : ''}payroll can pay up to ${most} people. Split the list in two.`);
       await r.propose(toPayees(team ? rows : [one]), note.trim(), stage, token, hidden);

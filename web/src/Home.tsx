@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Check, Feather, Mail, RotateCcw, Stamp } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, ArrowUpRight, Check, Feather, Fingerprint, Mail, Wallet } from 'lucide-react';
+import { formatEther } from 'viem';
+import { unit } from './core/safe';
+import { verifyPayment, type Proof } from './core/verify';
 import { savedRooms, saveRoom } from './core/local';
 import { newSecret } from './core/seal';
 import { Backup } from './Backup';
-import { Chain, Modal, short } from './ui';
+import { Act, Chain, Modal, Payees, scan, short } from './ui';
 import mark from './art/mark.svg';
 import wax from './art/wax.webp';
 import pen from './art/pen.svg';
@@ -33,85 +36,56 @@ function Letter() {
 }
 
 const steps = [
-  { icon: Mail, title: 'Invite your signers', body: 'Share a private room link. Create a Safe together or open one you already own.' },
-  { icon: Feather, title: 'Sign the slip', body: 'Check the amount and recipient. Each approval is signed here and sent through Nym.' },
-  { icon: Stamp, title: 'Send the payment', body: 'Once enough people sign, send it through Nym. The slip is stamped when the chain confirms.' },
+  { icon: Mail, title: 'Set up a Safe', body: 'Invite signers into a private room. Choose how many approvals you need, or open an existing Safe.' },
+  { icon: Feather, title: 'Approve payroll', body: 'Ask each payee to turn on Private pay. Signers check the slip and approve one batch of up to five pool deposits.' },
+  { icon: Wallet, title: 'Withdraw privately', body: 'Each payee owns their note. They choose a fresh address and review the fee of 0.1% plus estimated gas before withdrawing.' },
 ];
 
-const payroll = {
-  safe: '0x9882bf0f13e9cd79b2c31c3c19c14436d16b2c41',
-  tx: '0xcc80bb9087da302514772086ba5f586bb6eed654ca53a527f39b798891e92069',
-  recipients: [
-    ['Priya', '0xe9ab80e8fb4e403d40eff0b12604c906af15037b', '0.000001'],
-    ['Marco', '0xc715b9ccabf7bea961e5938dedbeb285d76df341', '0.000002'],
-    ['Lena', '0xf5adce2a3f5c39e43c10b3e7b598a32865fefaf3', '0.000003'],
-  ],
-};
+const payroll = '0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864';
 
 function PayrollPreview() {
-  const lines = useRef<HTMLDivElement>(null);
-  const [run, setRun] = useState(0);
-  const [step, setStep] = useState(0);
-  const replay = () => { setStep(0); setRun((n) => n + 1); };
-
-  useEffect(() => {
-    const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    const finish = () => { if (motion.matches) setStep(3); };
-    finish();
-    motion.addEventListener('change', finish);
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        observer.disconnect();
-        if (!motion.matches) setRun((n) => n || 1);
-      }
-    }, {threshold: .65});
-    observer.observe(lines.current!);
-    return () => { observer.disconnect(); motion.removeEventListener('change', finish); };
-  }, []);
-
-  useEffect(() => {
-    if (!run || step === 3) return;
-    const timer = setTimeout(() => setStep(step + 1), step ? 1450 : 300);
-    return () => clearTimeout(timer);
-  }, [run, step]);
-
-  return <section className="band payout" aria-labelledby="payroll-title">
+  const [proof, setProof] = useState<Proof>();
+  return <section id="receipt" className="band payout" aria-labelledby="payroll-title">
     <div className="payout-intro">
-      <div className="caption">Team payments</div>
-      <h2 id="payroll-title">12 people.<br/><em>One set of signatures.</em></h2>
-      <p>Send a single payment or run payroll in BNB or USDT. Everyone gets paid in one transaction.</p>
+      <div className="caption">BSC testnet · Private payroll</div>
+      <h2 id="payroll-title">Two payees.<br/><em>One set of signatures.</em></h2>
+      <p>Check a real payroll without joining a room. The chain shows both USDT deposits and who signed, but not who got paid.</p>
     </div>
     <div className="payout-stack">
       <article className="paper slip">
         <div className="row slip-heading">
           <img src={mark} alt="" width="26" height="26" />Payroll slip
-          <span className="eyebrow" title={payroll.safe}>{short(payroll.safe)}</span>
+          <span className="eyebrow" title={payroll}>{short(payroll)}</span>
         </div>
-        <div className="amount">
-          <span className="eyebrow">Pay from Safe · 12 people</span>
-          <h3>0.000024 <small>BNB</small></h3>
-          {step === 3 && <span className="stamp">Paid</span>}
-        </div>
-        <ol className="payees">{payroll.recipients.map(([name, address, amount]) =>
-          <li key={address}>
-            <span><b>{name}</b><code title={address}>{short(address)}</code></span>
-            <span>{amount} BNB</span>
-          </li>)}</ol>
-        <p className="more-payees">and 9 more</p>
-        <div className="tear" />
-        <div className="row spread">
-          <span className="eyebrow">Approvals</span>
-          <span className="count">{Math.max(0, step - 1)} of 2 signed</span>
-        </div>
-        <div className="lines" ref={lines}>{['Ana', 'Ben'].map((name, i) => <div key={name}>
-          <div className="ink">{step > i ? <strong>{name}</strong> : '×'}</div>
-          <span className="caption-name">{step > i + 1 && <Check size={15}/>} {name}</span>
-        </div>)}</div>
+        {proof ? <div role="status">
+          <div className="amount">
+            <span className="eyebrow" title={proof.safe}>Safe · {short(proof.safe)}</span>
+            <h3>{formatEther(proof.value)} <small>{unit(proof)}</small></h3>
+            <span className="stamp">Paid</span>
+          </div>
+          <Payees payment={proof}/>
+          <div className="tear" />
+          <div className="row spread">
+            <span className="eyebrow">Approvals</span>
+            <span className="count">{proof.signers.length} signed · {proof.threshold} required</span>
+          </div>
+          <div className="lines">{proof.signers.map((address, i) => <div key={address}>
+            <div className="ink"><strong>Signer {i + 1}</strong></div>
+            <span className="caption-name" title={address}><Check size={15}/> {short(address)}</span>
+          </div>)}</div>
+        </div> : <div className="form">
+          <Fingerprint className="accent" />
+          <h3>Check the signatures</h3>
+          <p>Read the deposits and verify the Safe’s approvals at the payment block. No wallet or gas needed.</p>
+          <Act id="check-payroll" busy="Checking payroll through Nym…" run={async () => {
+            setProof(await verifyPayment(payroll));
+          }}>Verify through Nym <ArrowRight /></Act>
+        </div>}
       </article>
     </div>
     <div className="row payout-actions">
-      <a href={`#/verify/${payroll.tx}`}>Check this payment <ArrowUpRight size={18}/></a>
-      <button className="secondary" onClick={replay} aria-label="Replay signing"><RotateCcw/>Replay</button>
+      <a href={scan('tx', payroll)} target="_blank" rel="noreferrer">View on BscScan <ArrowUpRight size={18}/></a>
+      <a href="#/routing">Routing report <ArrowRight size={18}/></a>
     </div>
   </section>;
 }
@@ -129,21 +103,25 @@ export function Home() {
       <div className="pitch">
         <Chain />
         <h1>Sign together.<br /><em>Stay private.</em></h1>
-        <p>Approve payroll together from a Safe on BNB Chain. Nym protects signers’ IP addresses. Private pay keeps payees off the Safe’s public slip.</p>
+        <p>Pay your team in BNB or USDT from a Safe. Nym hides signers’ IP addresses from the RPC provider. Private pay keeps payee addresses off the public slip.</p>
         <div className="row starts">
-          <button id="try" onClick={() => open(true)}>Try it now <ArrowRight /></button>
-          <button id="new-room" className="secondary" onClick={() => open()}>Open a signing room</button>
+          <button id="new-room" onClick={() => open()}>Start private payroll <ArrowRight /></button>
+          <a href="#/pay"><Wallet size={18}/> Get paid</a>
         </div>
-        {!!rooms.length && <a className="return" href="#rooms">My rooms ({rooms.length})</a>}
-        <button id="restore-wallet" className="return" onClick={() => setRestoring(true)}>Restore a wallet</button>
+        <div className="row shortcuts">
+          {!!rooms.length && <a href="#rooms">My rooms ({rooms.length})</a>}
+          <a href="#receipt">Verify a payroll</a>
+          <button id="try" onClick={() => open(true)}>Try a public payment</button>
+          <button id="restore-wallet" onClick={() => setRestoring(true)}>Restore a wallet</button>
+        </div>
         {restoring && <Modal title="Wallet backup" close={() => setRestoring(false)}><Backup restore /></Modal>}
       </div>
       <Letter />
     </section>
     {!!rooms.length && <section id="rooms" className="band">
       <h2>My rooms</h2>
-      <div className="rooms">{rooms.map((r) => <a key={r.secret} href={`#/room/${r.secret}`}>
-        {r.name} <code>{short(r.secret)}</code><ArrowUpRight size={18} />
+      <div className="rooms">{rooms.map((r, i) => <a key={r.secret} href={`#/room/${r.secret}`}>
+        <span>{r.name === 'Signing room' ? `Signing room ${rooms.length - i}` : r.name}{r.trial && <small> · Automated signer</small>}</span><ArrowUpRight size={18} />
       </a>)}</div>
     </section>}
     <PayrollPreview />

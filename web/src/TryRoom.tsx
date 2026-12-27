@@ -43,7 +43,7 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
     : !r.safe?.balance ? 'fund' : 'slip';
 
   const write = (say: (text: string) => void) =>
-    now.current.propose([{ to: signer!.address, value: now.current.safe!.balance.toString() }], 'My first private approval', say);
+    now.current.propose([{ to: signer!.address, value: now.current.safe!.balance.toString() }], 'Public Safe payment', say);
 
   useEffect(() => {
     if (!paid) inviteSigner(secret).catch((e: Error) => setProblem(e.message));
@@ -75,7 +75,7 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
   if (slip) {
     const signed = status?.valid.some((s) => s.by === me);
     return <p className="guide" role="status">
-      {paid ? <><Stamp />Paid on BNB Chain. You and our automated signer approved it, and the chain never saw your IP address. <a href="#/">Open a room with your team</a></>
+      {paid ? <><Stamp />Public payment sent through Nym. <a href="#/">Start private payroll with your team</a></>
         : status?.state === 'ready' ? <><Feather />Our automated signer approved. Send the payment to BNB Chain.</>
         : signed ? <><Check />You signed. Our signer checks the slip next.</>
         : <><Feather />Your turn. Check the slip, then sign it.</>}
@@ -84,7 +84,7 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
   const at = steps.findIndex((s) => s.key === step);
   return <section className="paper form try">
     <h2>Setting up your payment</h2>
-    <p>You’ll approve a real payment on BSC testnet with our automated second signer. This takes about a minute, with no wallet to install.</p>
+    <p>You’ll approve a public BSC testnet payment back to our automated signer. Nym routes the requests, but the recipient and amount are visible on chain.</p>
     <ol>{steps.map((s, i) => <li key={s.key} data-state={i < at ? 'done' : i === at ? 'now' : 'next'}>
       <i>{i < at ? <Check /> : i + 1}</i>
       <div><b>{s.label}</b>{i === at && !problem && <Transit stage={stage || s.doing} />}</div>

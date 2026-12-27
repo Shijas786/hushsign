@@ -87,7 +87,7 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
     {payment.pays ? <Payees payment={payment} />
       : <div className="particulars"><span>Recipient</span><div className="row"><code>{payment.to}</code><Copy value={payment.to}/></div></div>}
     {payment.notes && <NoteCheck slip={slip} />}
-    {note && <div className="particulars"><span>Private note</span><b><LockKeyhole size={14}/> {note}</b></div>}
+    {note && <div className="particulars"><span>Room memo</span><b><LockKeyhole size={14}/> {note}</b></div>}
     <div className="tear" />
     <div className="row spread">
       <span className="eyebrow">Approvals</span>
