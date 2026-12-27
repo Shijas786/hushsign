@@ -24,9 +24,13 @@ const ALLOWED: &[&str] = &[
 ];
 const MAX_CALLS: usize = 8;
 const MAX_REPLY: usize = 48 * 1024;
-const POOL_RELAY: &str = "0x5773b06Dee6f79f54F648DD229FfDc8cC6C7571d";
-// The relay pays msg.sender. USDT rejects the default zero sender in eth_call.
-const POOL_SERVICE: &str = "0x1b21ECf406668bEFF93268Ab1067AD12Bdd590FE";
+
+#[derive(serde::Deserialize)]
+struct PoolRelay {
+    contract: String,
+    // The relay pays msg.sender. USDT rejects the default zero sender in eth_call.
+    sender: String,
+}
 
 #[derive(Clone)]
 pub struct Relay {
@@ -72,9 +76,10 @@ impl Relay {
         data: &str,
     ) -> Result<(String, Option<String>)> {
         Store::check_withdrawal(data)?;
+        let pool: PoolRelay = serde_json::from_str(include_str!("../../web/src/core/relay.json"))?;
         let results = self.ask_nodes(&[
-            json!({"method":"eth_getCode","params":[POOL_RELAY,"latest"]}),
-            json!({"method":"eth_call","params":[{"from":POOL_SERVICE,"to":POOL_RELAY,"data":data,"gas":"0x1e8480"},"latest"]}),
+            json!({"method":"eth_getCode","params":[pool.contract,"latest"]}),
+            json!({"method":"eth_call","params":[{"from":pool.sender,"to":pool.contract,"data":data,"gas":"0x1e8480"},"latest"]}),
         ]).await?;
         ensure!(
             results[0]["result"]

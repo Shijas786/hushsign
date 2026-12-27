@@ -140,7 +140,9 @@ To pay gas for signers with [MegaFuel](https://docs.bnbchain.org/bnb-smart-chain
 
 For **Try it now**, also run `npm run cosigner` in `web`, then start `node dist-cosigner/cosigner.mjs` (Node 22). Give it and the mailbox the same `DATA_DIR` and a funded BSC testnet key in `COSIGNER_KEY`. The included `Dockerfile` runs both.
 
-For private payments, point `VITE_MAILBOX` at a running pool-enabled mailbox. To host your own, use your own deployment and addresses in `web/src/core/pool.ts`. The `POOL_KEY` must be funded and authorized to update that registry; keep it stable because it also derives the approval reading key. Set it on the mailbox and run `node dist-cosigner/pool.mjs` after `npm run cosigner`, sharing the same absolute `DATA_DIR` (Node 22.18+). Use one worker per key and a persistent volume. The Docker image starts the configured workers.
+For private payments, point `VITE_MAILBOX` at a running pool-enabled mailbox. To host your own, set your deployment addresses and block in `web/src/core/pool.ts`. In `web/src/core/relay.json`, set `contract` to your relay contract and `sender` to the **public address** of your pool worker. Rebuild the web app, mailbox and worker together: the browser, withdrawal check and transaction must use the same contract.
+
+The `POOL_KEY` must be funded and authorized to update that registry; keep it stable because it also derives the approval reading key. Set it on the mailbox and run `node dist-cosigner/pool.mjs` after `npm run cosigner`, sharing the same absolute `DATA_DIR` (Node 22.18+). Use one worker per key and a persistent volume. The Docker image starts the configured workers.
 
 Tests: `cargo test --release --locked` in `mailbox`, `npm test` in `web`. The [opt-in live test](web/test/private.live.test.ts) spends test funds and talks directly to an RPC and the worker database; it checks both Safe signatures, withdrawal fees, balances and emergency exit, not routing. `npm run report` measures the routes separately.
 
