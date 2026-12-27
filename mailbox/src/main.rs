@@ -69,7 +69,8 @@ async fn main() -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let cosigner = std::env::var("COSIGNER_KEY").is_ok();
     let pool = std::env::var("POOL_KEY").is_ok();
-    let store = Store::open(&format!("{dir}/mailbox.db"))?;
+    let database = format!("{dir}/mailbox.db");
+    let store = Store::open(&database)?;
     let nodes = std::env::var("BSC_NODES").unwrap_or_else(|_| NODES.into());
     let fuel = match (
         std::env::var("MEGAFUEL_KEY"),
@@ -100,7 +101,7 @@ async fn main() -> Result<()> {
             batch = client.wait_for_messages() => {
                 // Exit when the mixnet connection is gone so the host restarts the process.
                 let Some(batch) = batch else { anyhow::bail!("mixnet connection closed") };
-                for m in batch {
+                'messages: for m in batch {
                     let Ok((to, Envelope { req, request, .. })) = parse(&m.message) else {
                         eprintln!("ignored an unreadable message");
                         continue;
@@ -119,25 +120,30 @@ async fn main() -> Result<()> {
                         Request::Pool { after } => {
                             store.pool(after).map(|(items, more)| json!({ "items": items, "more": more }))
                         }
-                        Request::Relay { id, data } => {
-                            store.relay(&id, &data).map(|(state, tx)| json!({ "state": state, "tx": tx }))
-                        }
-                        request => {
+                        request => 'remote: {
+                            if let Request::Relay { id, .. } = &request {
+                                match store.relay_status(id) {
+                                    Ok(None) => {}
+                                    Ok(Some((state, tx))) => break 'remote Ok(json!({ "state": state, "tx": tx })),
+                                    Err(e) => break 'remote Err(e),
+                                }
+                            }
                             let Ok(slot) = slots.clone().try_acquire_owned() else {
-                                let busy = reply(&req, Err(anyhow::anyhow!("busy, try again")));
-                                let _ = sender.send_message(to, busy, Default::default()).await;
-                                continue;
+                                break 'remote Err(anyhow::anyhow!("busy, try again"));
                             };
                             let relay = relay.clone();
+                            let database = database.clone();
                             tokio::spawn(async move {
                                 let _slot = slot;
                                 let result = match request {
                                     Request::Rpc { calls } => relay.run(calls).await.map(|r| json!({ "results": r })),
+                                    Request::Relay { id, data } => relay.withdrawal(&database, &id, &data).await
+                                        .map(|(state, tx)| json!({ "state": state, "tx": tx })),
                                     _ => relay.exit_ip().await.map(|ip| json!({ "ip": ip })),
                                 };
                                 let _ = sender.send_message(to, reply(&req, result), Default::default()).await;
                             });
-                            continue;
+                            continue 'messages;
                         }
                     };
                     if sender.send_message(to, reply(&req, result), Default::default()).await.is_err() {

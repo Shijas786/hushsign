@@ -1,5 +1,6 @@
 //! Forwards a small set of BNB Chain calls. The node sees this server, and this
 //! server sees a Nym address, so neither learns the caller's IP.
+use crate::store::Store;
 use anyhow::{bail, ensure, Result};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -23,6 +24,9 @@ const ALLOWED: &[&str] = &[
 ];
 const MAX_CALLS: usize = 8;
 const MAX_REPLY: usize = 48 * 1024;
+const POOL_RELAY: &str = "0x5773b06Dee6f79f54F648DD229FfDc8cC6C7571d";
+// The relay pays msg.sender. USDT rejects the default zero sender in eth_call.
+const POOL_SERVICE: &str = "0x1b21ECf406668bEFF93268Ab1067AD12Bdd590FE";
 
 #[derive(Clone)]
 pub struct Relay {
@@ -60,6 +64,31 @@ pub fn check(calls: &[Value]) -> Result<()> {
 }
 
 impl Relay {
+    /// Verify the proof against the live pool before consuming a queue slot.
+    pub async fn withdrawal(
+        &self,
+        database: &str,
+        id: &str,
+        data: &str,
+    ) -> Result<(String, Option<String>)> {
+        Store::check_withdrawal(data)?;
+        let results = self.ask_nodes(&[
+            json!({"method":"eth_getCode","params":[POOL_RELAY,"latest"]}),
+            json!({"method":"eth_call","params":[{"from":POOL_SERVICE,"to":POOL_RELAY,"data":data,"gas":"0x1e8480"},"latest"]}),
+        ]).await?;
+        ensure!(
+            results[0]["result"]
+                .as_str()
+                .is_some_and(|code| code.len() > 2),
+            "The pool is unavailable."
+        );
+        ensure!(
+            results[1]["result"] == "0x",
+            "The pool could not verify the withdrawal. Refresh and try again."
+        );
+        Store::open(database)?.relay(id, data)
+    }
+
     pub fn new(nodes: Vec<String>, fuel: Option<Fuel>) -> Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))

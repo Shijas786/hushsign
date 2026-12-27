@@ -5,6 +5,8 @@ use serde::Serialize;
 pub const MAX_ITEM: usize = 24 * 1024;
 /// A withdrawal is one proof and its notes, as hex.
 const MAX_RELAY: usize = 16 * 1024;
+// selector + the first 22 words of relay(Proof, Params, NoteData[]).
+const NULLIFIER: usize = 10 + 22 * 64;
 const MAX_WAITING: i64 = 50;
 const MAX_PER_ROOM: i64 = 500;
 const KEEP_SECS: i64 = 30 * 24 * 3600;
@@ -125,20 +127,43 @@ impl Store {
             .optional()?)
     }
 
-    /// Queues a private withdrawal for the pool service and says how it is going. Safe to resend.
+    /// Only canonical single-input withdrawals: proof -> pubSignals -> nullifierHashes[0].
+    pub fn check_withdrawal(data: &str) -> Result<()> {
+        ensure!(
+            data.len() <= MAX_RELAY
+                && data.len() >= NULLIFIER + 64
+                && data.starts_with("0xace97342")
+                && (data.len() - 10) % 64 == 0
+                && is_hex(&data[10..], data.len() - 10),
+            "bad withdrawal"
+        );
+        let word = |i: usize| &data[10 + i * 64..10 + (i + 1) * 64];
+        for (index, value) in [(0, 0x60), (11, 0x120), (12, 8), (13, 0x100), (21, 1)] {
+            ensure!(
+                word(index) == format!("{value:064x}"),
+                "bad withdrawal layout"
+            );
+        }
+        Ok(())
+    }
+
+    /// Queues a verified withdrawal. Serialize admission across concurrent preflights.
     pub fn relay(&self, id: &str, data: &str) -> Result<(String, Option<String>)> {
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.0,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         if let Some(status) = self.relay_status(id)? {
             return Ok(status);
         }
-        ensure!(
-            data.len() <= MAX_RELAY && data.strip_prefix("0x").is_some_and(|d| is_hex(d, d.len())),
-            "bad withdrawal"
-        );
-        let waiting: i64 = self.0.query_row(
-            "SELECT count(*) FROM relays WHERE state = 'new' AND id != ?1",
-            [id],
-            |r| r.get(0),
+        Self::check_withdrawal(data)?;
+        let (waiting, duplicate): (i64, bool) = self.0.query_row(
+            "SELECT count(*), count(*) FILTER (WHERE substr(data, ?1, 64) = ?2 COLLATE NOCASE)
+             FROM relays WHERE state IN ('new', 'sent')",
+            params![NULLIFIER + 1, &data[NULLIFIER..NULLIFIER + 64]],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        ensure!(!duplicate, "This note already has a pending withdrawal.");
         ensure!(
             waiting < MAX_WAITING,
             "Too many withdrawals are waiting. Try again in a minute."
@@ -147,8 +172,8 @@ impl Store {
             "INSERT OR IGNORE INTO relays(id, data) VALUES (?1, ?2)",
             params![id, data],
         )?;
-        self.relay_status(id)?
-            .ok_or_else(|| anyhow::anyhow!("missing withdrawal"))
+        transaction.commit()?;
+        Ok(("new".into(), None))
     }
 
     /// The pool's public records: event logs, approved deposits and the approval service's public key.
@@ -258,13 +283,22 @@ mod tests {
     fn queues_a_withdrawal_once() {
         let s = Store::open(":memory:").unwrap();
         let id = "1".repeat(32);
-        assert_eq!(s.relay(&id, "0xabcd").unwrap(), ("new".into(), None));
+        let withdrawal = |n: i64| {
+            let mut words = [0; 23];
+            words[0] = 0x60;
+            words[11..14].copy_from_slice(&[0x120, 8, 0x100]);
+            words[21..].copy_from_slice(&[1, n]);
+            format!("0xace97342{}", words.map(|w| format!("{w:064x}")).concat())
+        };
+        assert!(s.relay(&id, "0xabcd").is_err());
+        assert_eq!(s.relay(&id, &withdrawal(1)).unwrap(), ("new".into(), None));
+        assert!(s.relay(&"2".repeat(32), &withdrawal(1)).is_err());
         s.0.execute("UPDATE relays SET state = 'done', tx = '0x1'", [])
             .unwrap();
         for i in 2..MAX_WAITING + 2 {
-            s.relay(&format!("{i:032x}"), "0xabcd").unwrap();
+            s.relay(&format!("{i:032x}"), &withdrawal(i)).unwrap();
         }
-        assert!(s.relay(&"f".repeat(32), "0xabcd").is_err());
+        assert!(s.relay(&"f".repeat(32), &withdrawal(99)).is_err());
         assert_eq!(
             s.relay(&id, "0xffff").unwrap(),
             ("done".into(), Some("0x1".into()))
