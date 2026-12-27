@@ -59,7 +59,6 @@ export function PrivatePay() {
   const [backup, setBackup] = useState<'save' | 'restore'>();
   const [busy, setBusy] = useState(false);
   const load = async (stage: (message: string) => void) => {
-    setNotes(undefined);
     const p = await pool();
     if (on === false) {
       await p.setUp(account, stage);
@@ -67,7 +66,7 @@ export function PrivatePay() {
     }
     const ready = await p.isSetUp(account.address);
     setOn(ready);
-    if (ready) setNotes(await p.received(account));
+    setNotes(ready ? await p.received(account) : undefined);
   };
   return <main className="records private-pay">
     <div className="page-title"><div><Chain /><h1>Private pay</h1>

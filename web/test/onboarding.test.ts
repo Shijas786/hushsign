@@ -76,6 +76,23 @@ test('checks registration after setup and retries a failed pool read without reg
   expect(setUp).toHaveBeenCalledTimes(1);
 });
 
+test('keeps a typed destination when refreshing the same unspent note', async () => {
+  vi.mocked(isSetUp).mockResolvedValue(true);
+  const note = { label: '0x01', commitment: '0x01', value: parseEther('0.01'), approved: true } as const;
+  vi.mocked(received).mockResolvedValueOnce([note]).mockResolvedValue([{ ...note }]);
+  await act(async () => root.render(createElement(PrivatePay)));
+  await click('#check-pay');
+  await vi.waitFor(() => expect(page.querySelector('.to')).toBeTruthy());
+  const input = page.querySelector<HTMLInputElement>('.to')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '0xabcd');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click('#check-pay');
+  expect(received).toHaveBeenCalledTimes(2);
+  expect(page.querySelector<HTMLInputElement>('.to')?.value).toBe('0xabcd');
+});
+
 test('shares a registered address only and totals unspent notes separately by asset', async () => {
   vi.mocked(isSetUp).mockResolvedValue(true);
   vi.mocked(received).mockResolvedValue([

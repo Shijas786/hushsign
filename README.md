@@ -3,7 +3,7 @@
 <p align="center">A Safe approves payroll. Each payee gets a private note. The browser talks to BNB Chain through Nym.</p>
 <p align="center"><a href="https://hushsign.vercel.app"><b>Open the app</b></a> · <a href="docs/ROUTING-REPORT.md">Routing report</a> · <a href="https://hushsign.vercel.app/#/verify">Verify a payment</a></p>
 
-[![Hushsign home page: a sealed payment slip and a pen](docs/media/home.webp)](https://hushsign.vercel.app)
+[![Two private USDT notes and both signatures checked through Nym](docs/media/private-usdt.webp)](https://hushsign.vercel.app/#receipt)
 
 A team wallet needs several people to approve each payment. Those approvals usually pass through a server that sees every signer's IP address next to their wallet. In Hushsign, payment requests, signatures, pool records, withdrawals and blockchain calls travel as messages over the [Nym](https://nym.com) mixnet. [Privacy Pools v2](https://github.com/0xbow-io/privacy-pools-v2-monorepo) keeps payee addresses out of the Safe's deposit. **Amounts are public. BSC testnet only.**
 
@@ -73,8 +73,6 @@ On the live site, the relayer sent both withdrawals below. In each case the dest
 |---|---|---|
 | 0.00012 BNB | 0.00010012 BNB | [0.00001988 BNB](https://testnet.bscscan.com/tx/0x3c66b62edc3dae08806f8b884a36f2a7271b5a1ab552993bb934a794d679afef) |
 | 0.0015 USDT | 0.0013015 USDT | [0.0001985 USDT](https://testnet.bscscan.com/tx/0xe9750a54e28855469c47b79edec99c8b811c8f8eb972b29df1a9c1d6011ef378) |
-
-![Two private USDT notes and both signatures checked through Nym](docs/media/private-usdt.webp)
 
 Earlier end-to-end runs:
 
