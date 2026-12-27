@@ -42,6 +42,17 @@ A sealed message has no direct route to compare: the mailbox can only be reached
 
 ## 5. Private payroll over Nym
 
+**Live site, 2026-12-27 UTC.** Two fresh browser contexts ran the deployed Private pay code to discover approved notes, quote fees, prove ownership and submit withdrawals. Both contacted `hushsign.vercel.app` for the app and proving files, `validator.nymtech.net` for the directory, and one gateway each:
+
+| Withdrawal | WebSocket gateway | Destination balance increase |
+|---|---|---|
+| [BNB](https://testnet.bscscan.com/tx/0x3c66b62edc3dae08806f8b884a36f2a7271b5a1ab552993bb934a794d679afef) | `au1.oceanus-nym-vpn-exit.ch:9001` | 0.00001988 BNB |
+| [USDT](https://testnet.bscscan.com/tx/0xe9750a54e28855469c47b79edec99c8b811c8f8eb972b29df1a9c1d6011ef378) | `fr1.oceanus-nym-vpn-exit.ch:9001` | 0.0001985 USDT |
+
+No direct RPC or relay host appeared in the browser traces. A separate process checked destination balances against BSC testnet. The USDT receipt shows the split: 0.0015 USDT into the relay, 0.0013015 USDT to the relayer and the rest to the destination. The deliberately small notes make the fixed gas budget a large part of each fee.
+
+**Local browser run against BSC testnet.**
+
 In a separate browser run against a local build and the real mixnet, two signers [paid two BNB notes](https://testnet.bscscan.com/tx/0x51ab6c2268fd653a2d5fc0eae9f13d6cee069d1ea0bfdcf24971402609e316d0). A payee [withdrew](https://testnet.bscscan.com/tx/0xc44e7d9876e940c6b3234760ad4a2e99d80ca9d78c7962ecaa4be443a6d686dd) 0.00004985 BNB after a 0.00010015 BNB fee. The run took 340 seconds including setup, signing, proving and confirmation, not one round trip. Gateway selection, retries, history size and device speed vary.
 
 The browser recorded `localhost:4199`, `validator.nymtech.net` and WebSocket gateways on port 9001: `exit-node.finland-5.nym.cat`, `gw-hu-02.nym.aethergate.org`, `nym-exit.ro-3.lunardao.net`, `silentrelay18.testnet25.capetown` and `node-20.privacymeow.fyi`. No BSC RPC, external approval API or withdrawal server appeared. Transaction receipts establish settlement, not routing.

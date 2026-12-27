@@ -11,7 +11,7 @@ A team wallet needs several people to approve each payment. Those approvals usua
 
 | Do this | What you will see | You need |
 |---|---|---|
-| [Check a private USDT payroll](https://hushsign.vercel.app/#/verify/0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864) on BNB Chain | Two signatures and two pool deposits, with amounts but no payee addresses | Nothing |
+| [Open a private USDT payroll](https://hushsign.vercel.app/#/verify/0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864) and choose **Check on BNB Chain** | Two signatures and two pool deposits, with amounts but no payee addresses | Nothing |
 | Open [Private pay](https://hushsign.vercel.app/#/pay) and check your wallet | One-time setup or unspent notes for this wallet | Back up the browser wallet before accepting money |
 | Open [the app](https://hushsign.vercel.app) and choose **Try it now** | A public Safe payment on BSC testnet, signed by you and our automated signer | No wallet, no BNB while sponsorship is available |
 | Open [this payroll](https://hushsign.vercel.app/#/verify/0xcc80bb9087da302514772086ba5f586bb6eed654ca53a527f39b798891e92069) and choose **Check on BNB Chain** | 12 people paid in one transaction, and the two signers who approved it | Nothing |
@@ -64,6 +64,17 @@ The relayer pays gas up front and takes **0.1% plus estimated gas** from the not
 **Public** sends directly to up to 12 addresses with one set of signatures. Paste a list from a spreadsheet and sign once. MegaFuel can cover up to 12 people in BNB or 6 in USDT. If it declines, the signer sending the payment needs test BNB. **Verify** shows public recipients or private deposit amounts, never a guessed recipient.
 
 ### Testnet receipts
+
+On the live site, the relayer sent both withdrawals below. In each case the destination balance increased by the exact amount quoted in the browser. The [routing report](docs/ROUTING-REPORT.md#5-private-payroll-over-nym) lists the hosts contacted during each withdrawal.
+
+| Note | Fee deducted | Net received |
+|---|---|---|
+| 0.00012 BNB | 0.00010012 BNB | [0.00001988 BNB](https://testnet.bscscan.com/tx/0x3c66b62edc3dae08806f8b884a36f2a7271b5a1ab552993bb934a794d679afef) |
+| 0.0015 USDT | 0.0013015 USDT | [0.0001985 USDT](https://testnet.bscscan.com/tx/0xe9750a54e28855469c47b79edec99c8b811c8f8eb972b29df1a9c1d6011ef378) |
+
+![Two private USDT notes and both signatures checked through Nym](docs/media/private-usdt.webp)
+
+Earlier end-to-end runs:
 
 | Run | Safe deposits | Relayed withdrawal | Second payee's public exit |
 |---|---|---|---|
