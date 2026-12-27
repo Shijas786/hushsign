@@ -27,11 +27,10 @@ export function walletState() {
 
 export const unlocked = () => !!session;
 export const lockWallet = () => { session = undefined; };
-export function exportWallet() {
+export function me() {
   if (!session) throw new Error('Unlock your wallet first.');
-  return session.wallet;
+  return privateKeyToAccount(session.wallet.key);
 }
-export const me = () => privateKeyToAccount(exportWallet().key);
 export const savedRooms = () => session?.wallet.rooms ?? [];
 
 function cleanRooms(rooms: SavedRoom[]) {
@@ -58,6 +57,22 @@ async function openWallet(text: string, encryption: CryptoKey) {
 const exclusive = <T>(run: () => Promise<T>) => navigator.locks ? navigator.locks.request(VAULT, run) : run();
 const changed = 'Your wallet changed in another tab. Reload before continuing.';
 
+export async function exportWallet() {
+  const current = session;
+  if (!current) throw new Error('Unlock your wallet first.');
+  return exclusive(async () => {
+    const record = localStorage.getItem(VAULT);
+    if (!record || session !== current) throw new Error(changed);
+    if (current.record !== record) {
+      const wallet = await openWallet(record, current.encryption);
+      if (session !== current || localStorage.getItem(VAULT) !== record) throw new Error(changed);
+      current.wallet = wallet;
+      current.record = record;
+    }
+    return current.wallet;
+  });
+}
+
 /** A fresh vault or a migration encrypts the same signing key used by Safe and Private pay. */
 export async function protectWallet(password?: string, restored?: Wallet, signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -68,7 +83,8 @@ export async function protectWallet(password?: string, restored?: Wallet, signal
   const salt = crypto.getRandomValues(new Uint8Array(32));
   const credential = password === undefined ? await createPasskey(signal) : undefined;
   const encryption = password === undefined ? await passkeyKey(credential!, salt, signal) : await passwordKey(password, salt);
-  const rooms = legacy && !previous ? cleanRooms(JSON.parse(localStorage.getItem(ROOMS) ?? '[]')) : savedRooms();
+  const rooms = previous && session ? (await exportWallet()).rooms
+    : legacy && !previous ? cleanRooms(JSON.parse(localStorage.getItem(ROOMS) ?? '[]')) : [];
   const imported = cleanRooms(restored?.rooms ?? []);
   const wallet = {
     key: restored?.key ?? legacy ?? generatePrivateKey(),

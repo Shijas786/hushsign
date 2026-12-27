@@ -17,7 +17,7 @@ test('encrypts the same signer and room links on migration, unlock and restore',
   localStorage.setItem('hushsign.rooms', JSON.stringify([room]));
   expect(walletState()).toBe('legacy');
   await protectWallet('test password');
-  expect(exportWallet().key).toEqual(key);
+  expect((await exportWallet()).key).toEqual(key);
   const address = me().address;
   expect(walletState()).toBe('password');
   const second = { secret: newSecret(), name: 'February payroll' };
@@ -32,12 +32,37 @@ test('encrypts the same signer and room links on migration, unlock and restore',
   expect(me).toThrow('Unlock');
   await unlockWallet('test password');
   expect(savedRooms().map(r => r.secret)).toEqual([second.secret, room.secret]);
-  const text = await makeBackup('backup password', exportWallet());
+  const text = await makeBackup('backup password', await exportWallet());
   lockWallet();
   localStorage.clear();
   await protectWallet('backup password', await readBackup(text, 'backup password'));
   expect(me().address).toBe(address);
   expect(savedRooms()).toHaveLength(2);
+});
+
+async function roomFromAnotherTab() {
+  device();
+  await protectWallet();
+  const empty = localStorage.getItem('hushsign.vault')!;
+  const room = { secret: newSecret(), name: 'Signing room', trial: true, opened: true };
+  await saveRoom(room);
+  const updated = localStorage.getItem('hushsign.vault')!;
+  localStorage.setItem('hushsign.vault', empty);
+  await unlockWallet();
+  localStorage.setItem('hushsign.vault', updated);
+  expect(savedRooms()).toHaveLength(0);
+  return room;
+}
+
+test('includes rooms added in another tab in backups', async () => {
+  const room = await roomFromAnotherTab();
+  expect((await exportWallet()).rooms).toEqual([room]);
+});
+
+test('restoring while unlocked preserves rooms saved by another tab', async () => {
+  const room = await roomFromAnotherTab();
+  await protectWallet('backup password', { key: `0x${'01'.repeat(32)}`, rooms: [] });
+  expect(savedRooms()).toEqual([room]);
 });
 
 function device() {

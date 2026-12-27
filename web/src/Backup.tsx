@@ -17,7 +17,7 @@ function Save() {
     <Act id="backup" local busy="Locking the file…" run={async () => {
       if (password.length < LONG_ENOUGH) throw new Error(`Use at least ${LONG_ENOUGH} characters.`);
       if (password !== again) throw new Error('The passwords do not match.');
-      const text = await makeBackup(password, exportWallet());
+      const text = await makeBackup(password, await exportWallet());
       await readBackup(text, password);
       const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `hushsign-${me().address.slice(0, 8)}.json` });
