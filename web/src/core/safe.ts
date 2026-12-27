@@ -82,13 +82,14 @@ const depositAbi = parseAbi([
 ]);
 
 /** Reads a pool deposit back, or null if the call is anything else. The commitment hides who it is for. */
-export function readDeposit(data: Hex): { commitment: bigint; value: bigint; token?: Address } | null {
+export function readDeposit(data: Hex) {
   try {
     const { args } = decodeFunctionData({ abi: depositAbi, data });
     if (encodeFunctionData({ abi: depositAbi, args }) !== data.toLowerCase()) return null;
-    const [commitment, asset, value] = args[0].pubSignals;
+    const [commitment, asset, value, context] = args[0].pubSignals;
+    if (args[1].data === '0x' || args[2] === '0x') return null;
     if (asset !== BigInt(NATIVE) && asset !== BigInt(USDT)) return null;
-    return { commitment, value, ...(asset === BigInt(USDT) && { token: USDT }) };
+    return { commitment, value, context, noteData: args[1], token: asset === BigInt(USDT) ? USDT : undefined };
   } catch {
     return null;
   }

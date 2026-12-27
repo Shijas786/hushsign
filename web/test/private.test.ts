@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { encodeAbiParameters, encodeFunctionData, numberToHex, parseAbi, zeroAddress, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
-import { PoseidonHashService } from '@0xbow/privacy-pools-v2-sdk';
+import { BN254_SCALAR_MODULUS, EvmContextHashService, PoseidonHashService } from '@0xbow/privacy-pools-v2-sdk';
 import { NATIVE, RELAY, relayFee, relayGasPrice, tooSmall } from '../src/core/pool';
 import { coversGas, payoutAbi, relayAbi } from '../cosigner/fees';
 import { BATCH, executeCall, paymentHash, readDeposit, safeAbi, USDT, type Payment } from '../src/core/safe';
@@ -18,7 +18,7 @@ vi.mock('../src/core/net', () => ({
   poolGet: async () => { throw new Error('Private payouts are offline.'); },
   poolRelay: async () => {
     if (!net.relay) throw new Error('Private payouts are offline.');
-    return { state: net.relay };
+    return { state: net.relay, tx: word(42) };
   },
   siteFile: async () => new Uint8Array([1]),
 }));
@@ -39,9 +39,11 @@ async function note(to: Address, value: bigint, token?: Address, seed = 1) {
   const hash = (x: (Hex | bigint)[]) => BigInt(h.hash(x.map((v) => numberToHex(BigInt(v), { size: 32 }))));
   const [secret, deposit] = [word(seed), word(seed + 100)];
   const base = hash([hash([to, secret]), token ?? NATIVE, value, 0n]);
+  const noteData = { hint: word(0), data: '0x12' as const };
+  const context = BigInt(new EvmContextHashService().computeDepositContext(noteData)) % BN254_SCALAR_MODULUS;
   const data = encodeFunctionData({ abi, args: [
-    { pA: [0n, 0n], pB: [[0n, 0n], [0n, 0n]], pC: [0n, 0n], pubSignals: [hash([base, hash([base, deposit])]), BigInt(token ?? NATIVE), value, 0n] },
-    { hint: word(0), data: '0x12' }, '0x34',
+    { pA: [0n, 0n], pB: [[0n, 0n], [0n, 0n]], pC: [0n, 0n], pubSignals: [hash([base, hash([base, deposit])]), BigInt(token ?? NATIVE), value, context] },
+    noteData, '0x34',
   ] });
   return { data, secret, deposit };
 }
@@ -83,6 +85,15 @@ test('a private slip with a changed person, amount, currency, order or secret is
       { ...p, notes: [] },
     ];
     for (const c of changed) expect(await notesMatch(c)).toBe(false);
+  }
+});
+
+test('the discovery data must match the proof context, even with the right commitment', async () => {
+  const [m, n] = bnb.notes!;
+  const [proof, noteData, asp] = decodeFunctionData({ abi, data: m.data }).args;
+  for (const [changed, encrypted] of [['0x13', asp], ['0x', asp], [noteData.data, '0x']] as const) {
+    const data = encodeFunctionData({ abi, args: [proof, { ...noteData, data: changed }, encrypted] });
+    expect(await notesMatch({ ...bnb, notes: [{ ...m, data }, n] })).toBe(false);
   }
 });
 
@@ -165,5 +176,22 @@ test('reports a missing relay, stale fee, refused proof or reverted withdrawal w
   for (const [state, reason] of [['', 'offline'], ['fee', 'fee changed'], ['refused', 'pool refused'], ['failed', 'Chain rejected'], ['busy', 'limit']]) {
     net.relay = state;
     await expect(submitWithdrawal('0xab')).rejects.toThrow(reason);
+  }
+});
+
+test('a relay success message cannot override a reverted, substituted or misdirected transaction', async () => {
+  const { client } = await import('../src/core/chain');
+  net.relay = 'done';
+  const tx = vi.spyOn(client, 'getTransaction');
+  const receipt = vi.spyOn(client, 'getTransactionReceipt');
+  try {
+    for (const [to, input, status] of [[RELAY, '0xab', 'reverted'], [a.address, '0xab', 'success'], [RELAY, '0xcd', 'success']] as const) {
+      tx.mockResolvedValueOnce({ to, input } as never);
+      receipt.mockResolvedValueOnce({ status } as never);
+      await expect(submitWithdrawal('0xab')).rejects.toThrow('receipt does not match');
+    }
+  } finally {
+    tx.mockRestore();
+    receipt.mockRestore();
   }
 });

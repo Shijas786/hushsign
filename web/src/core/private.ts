@@ -1,6 +1,6 @@
 import './buffer';
 import {
-  CryptoService, DEFAULT_CIRCUIT_MANIFEST, MerkleService, PoolSessionBuilder, PoseidonHashService, ViemRPCInteractor,
+  BN254_SCALAR_MODULUS, CryptoService, DEFAULT_CIRCUIT_MANIFEST, EvmContextHashService, MerkleService, PoolSessionBuilder, PoseidonHashService, ViemRPCInteractor,
   type PoolSessionBuilderConfig,
 } from '@0xbow/privacy-pools-v2-sdk';
 import {
@@ -183,12 +183,15 @@ export async function makeNotes(me: PrivateKeyAccount, payees: Payee[], token?: 
 export async function notesMatch(p: Payment): Promise<boolean> {
   if (!validPrivatePayment(p)) return false;
   const hashes = await hashing;
+  const contexts = new EvmContextHashService();
   const hash = (x: (Hex | bigint)[]) => BigInt(hashes.hash(x.map((v) => numberToHex(BigInt(v), { size: 32 }))));
   return p.notes!.every((n, i) => {
     const { to, value } = p.pays![i];
     const base = hash([hash([to, n.secret]), p.token ?? NATIVE, BigInt(value), 0n]);
     const found = readDeposit(n.data);
-    return found?.commitment === hash([base, hash([base, n.deposit])]) && found.value === BigInt(value) && Boolean(found.token) === Boolean(p.token);
+    return found?.commitment === hash([base, hash([base, n.deposit])]) &&
+      found.context === BigInt(contexts.computeDepositContext(found.noteData)) % BN254_SCALAR_MODULUS &&
+      found.value === BigInt(value) && Boolean(found.token) === Boolean(p.token);
   });
 }
 
