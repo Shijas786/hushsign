@@ -95,7 +95,7 @@ async function index() {
 /** Every valid deposit is approved: this pool only holds test money. */
 async function approve() {
   const leaves = (db.prepare("SELECT data FROM pool WHERE kind = 'leaf' ORDER BY seq").all() as { data: Hex }[]).map((r) => r.data);
-  if (!leaves.length || state('approved') === String(leaves.length)) return;
+  if (!leaves.length || state('approved') === `finalized:${leaves.length}`) return;
   const root = BigInt(await merkle.computeRoot(leaves));
   const at = { address: ASP_REGISTRY, abi: registryAbi } as const;
   const current = await chain.readContract({ ...at, functionName: 'latestASPRoot' }).catch((error: Error) => {
@@ -108,7 +108,9 @@ async function approve() {
     const { status } = await chain.waitForTransactionReceipt({ hash, pollingInterval: 1000, timeout: 60_000 });
     if (status !== 'success') throw new Error('the approval list was not updated');
   }
-  keep('approved', String(leaves.length));
+  // A receipt can disappear before finality. Keep checking until this root is final.
+  const finalized = await chain.readContract({ ...at, functionName: 'latestASPRoot', blockTag: 'finalized' });
+  if (finalized === root) keep('approved', `finalized:${leaves.length}`);
 }
 
 /** Submits a withdrawal for a payee, who needs no BNB and never appears as the sender. */
