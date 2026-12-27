@@ -60,7 +60,8 @@ test.runIf(LIVE_KEY)('a Safe pays two people privately on BSC testnet', async ()
 
   const pays = [{ to: ann.address, value: parseEther(token ? '0.003' : '0.0003').toString() }, { to: bob.address, value: parseEther(token ? '0.0015' : '0.00015').toString() }];
   const total = BigInt(pays[0].value) + BigInt(pays[1].value);
-  const notes = await makeNotes(bank, pays, token, console.log);
+  // Exercise both SDK paths: the first payee prepares the batch, the Safe funds it.
+  const notes = await makeNotes(ann, pays, token, console.log);
   const payment = { ...paying(pays, token), to: BATCH as Address, safe, nonce: 0, notes };
   expect(await notesMatch(payment)).toBe(true);
   expect(await notesMatch({ ...payment, pays: [{ ...pays[0], to: bank.address }, pays[1]] })).toBe(false);

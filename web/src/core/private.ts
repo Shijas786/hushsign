@@ -166,11 +166,12 @@ export async function makeNotes(me: PrivateKeyAccount, payees: Payee[], token?: 
   const notes: Note[] = [];
   for (const [i, p] of payees.entries()) {
     stage?.(`Making the private note ${i + 1} of ${payees.length}…`);
-    const { depositTx, pendingNote } = await s.prepareDepositFor({
-      tokenId: token ?? NATIVE, value: numberToHex(BigInt(p.value)),
-      // Under the field size, which starts at 0x30.
-      discoveryData: { evmAddress: p.to, noteSecret: `0x0000${randomHex(30)}` },
-    } as never);
+    const params = { tokenId: token ?? NATIVE, value: numberToHex(BigInt(p.value)) };
+    const { depositTx, pendingNote } = isAddressEqual(p.to, me.address)
+      ? await s.prepareDeposit(params as never)
+      : await s.prepareDepositFor({
+        ...params, discoveryData: { evmAddress: p.to, noteSecret: `0x0000${randomHex(30)}` },
+      } as never);
     notes.push({ data: depositTx.data.toLowerCase() as Hex, secret: numberToHex(BigInt(pendingNote.noteSecret), { size: 32 }), deposit: numberToHex(BigInt(pendingNote.depositSecret!), { size: 32 }) });
   }
   return notes;
