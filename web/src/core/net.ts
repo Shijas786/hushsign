@@ -91,6 +91,9 @@ async function startNym() {
 const order = GATEWAYS.map((g) => ({ g, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ g }) => g);
 let dialled = 0;
 
+/** Without Nym's directory no gateway can work, so there is no point trying the rest. */
+const directoryUp = () => fetch(`${NYM_API}v1/api-status/health`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
+
 export type Ask = (what: string, body: object, signal?: AbortSignal) => Promise<Reply>;
 
 /**
@@ -118,7 +121,7 @@ function line(why: string, setLink: (v: Link) => void) {
             } catch { /* not for us */ }
           });
           const start = nym.client.start({ clientId: randomHex(8), nymApiUrl: NYM_API, forceTls: true, preferredGateway: gateway.identity });
-          const me = await within(start.then(() => address), 30_000, 'Nym did not connect.').catch((e) => { stop(); throw e; });
+          const me = await within(start.then(() => address), 20_000, 'Nym did not connect.').catch((e) => { stop(); throw e; });
           setLink('ready');
           return {
             address: me,
@@ -147,7 +150,10 @@ function line(why: string, setLink: (v: Link) => void) {
   async function connect(signal?: AbortSignal) {
     for (let left = order.length - 1; ; left--) {
       signal?.throwIfAborted();
-      try { return await open(); } catch (e) { if (!left) throw e; }
+      try { return await open(); } catch (e) {
+        if (!MAILBOX) throw e;
+        if (!left || !await directoryUp()) throw new Error('Nym did not connect.', { cause: e });
+      }
     }
   }
 

@@ -15,10 +15,10 @@ type Queued = { method: string; params: unknown[]; done: (r: RpcResult) => void;
 export type ReadBatch = { what: string; count: number; ms: number };
 type Trace = { what: string; batches: ReadBatch[] };
 
-/** Calls made together share one Nym message. */
-function flush(queue: Queued[], signal?: AbortSignal, trace?: Trace, via?: Ask) {
+/** Calls made together share one Nym message. Answers too long for one message are asked for in halves. */
+function flush(queue: Queued[], signal?: AbortSignal, trace?: Trace, via?: Ask, most = 8) {
   while (queue.length) {
-    const batch = queue.splice(0, 8);
+    const batch = queue.splice(0, most);
     const what = trace?.what ?? NAMES[batch[0].method] ?? 'Ask BNB Chain';
     const start = performance.now();
     askChain(what, batch.map(({ method, params }) => ({ method, params })), signal, via).then(
@@ -26,7 +26,11 @@ function flush(queue: Queued[], signal?: AbortSignal, trace?: Trace, via?: Ask) 
         trace?.batches.push({ what, count: batch.length, ms: Math.round(performance.now() - start) });
         batch.forEach((q, i) => q.done(rs[i]));
       },
-      (e) => batch.forEach((q) => q.fail(e)),
+      (e) => {
+        const half = Math.ceil(batch.length / 2);
+        if (batch.length > 1 && /answer is too large/.test(String(e))) flush(batch, signal, trace, via, half);
+        else batch.forEach((q) => q.fail(e));
+      },
     );
   }
 }
