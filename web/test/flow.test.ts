@@ -9,7 +9,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { BATCH, readBatch, readTransfer, safeAbi, safeTypedData, USDT } from '../src/core/safe';
 import { newSecret } from '../src/core/seal';
-import { lockWallet, protectWallet } from '../src/core/local';
+import { lockWallet, protectWallet, savedRooms, saveRoom } from '../src/core/local';
 import { slipStatus } from '../src/core/room';
 import { useRoom } from '../src/useRoom';
 
@@ -218,6 +218,22 @@ test('does not sign a stale request after another owner has refused it', async (
   await ana.do(r => r.refuse(last(ana)));
   await expect(ben.do(r => r.sign(old))).rejects.toThrow('no longer awaiting');
   expect(last(ben).sigs).toHaveLength(0);
+});
+
+test('a conflicting Safe can be dismissed without replacing the room Safe', async () => {
+  const secret = newSecret();
+  const ana = await openAs(secret, true);
+  await ana.do(r => r.join('Ana'));
+  const other = person();
+  await ana.do(() => saveRoom({secret, name:'Payroll', pending:[{kind:'safe', safe:other}]}));
+  const safe = await ana.do(r => r.createSafe(1));
+  expect(ana.seen.r.pending).toEqual({kind:'safe', safe:other});
+  await expect(ana.do(r => r.sync())).rejects.toThrow('another Safe');
+  await ana.do(r => r.dismissConflict!());
+  expect(savedRooms()[0].pending).toBeUndefined();
+  expect(ana.seen.r.pending).toBeUndefined();
+  expect(ana.seen.r.address).toBe(safe);
+  expect(ana.seen.r.room.safes).toEqual([safe]);
 });
 
 test('retries only the room update when delivery fails after chain confirmation', async () => {

@@ -41,6 +41,7 @@ export function useRoom(secret: string) {
   const seen = useRef(0);
   const turn = useRef<Promise<void>>(Promise.resolve());
   const address = room.safes[0];
+  const conflict = pending?.kind === 'safe' && address && !isAddressEqual(address, pending.safe);
 
   const collect = useCallback(() => {
     turn.current = turn.current.catch(() => {}).then(async () => {
@@ -84,7 +85,7 @@ export function useRoom(secret: string) {
     setUnsaved(false);
   };
   const delivered = (entry: RoomUpdate) => entry.kind === 'safe'
-    ? latest.current.safes.some(s => isAddressEqual(s, entry.safe))
+    ? !!latest.current.safes[0] && isAddressEqual(latest.current.safes[0], entry.safe)
     : latest.current.slips.some(s => s.hash === entry.hash && s.sent.includes(entry.tx));
   const publish = async (entry: RoomUpdate, stage?: Stage) => {
     const stored = await saveRoom({ secret, name: saved()?.name ?? 'Signing room', pending: [entry] }).then(() => true, () => false);
@@ -123,10 +124,11 @@ export function useRoom(secret: string) {
 
   return {
     account, room, safe, address, loaded, problem, chainProblem, refresh, pending, unsaved,
+    dismissConflict: conflict ? () => acknowledge(pending) : undefined,
     sync: async (stage?: Stage) => {
       if (!pending) return;
       await collect();
-      if (pending.kind === 'safe' && latest.current.safes.some(s => !isAddressEqual(s, pending.safe))) {
+      if (pending.kind === 'safe' && latest.current.safes.length && !delivered(pending)) {
         throw new Error('This room already has another Safe. Open the saved Safe in a new room.');
       }
       if (!delivered(pending)) {
