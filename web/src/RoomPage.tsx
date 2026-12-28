@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { ArrowRight, ArrowUpRight, Bell, Download, LockKeyhole, Mail, Plus, RefreshCw, Users, Wallet } from 'lucide-react';
 import { saveRoom, savedRooms } from './core/local';
 import { canNotify, notify } from './core/alerts';
-import { funds, slipStatus, todo } from './core/room';
+import { funds, nextNonce, slipStatus, todo } from './core/room';
 import { unit } from './core/safe';
 import { Backup } from './Backup';
 import { useRoom } from './useRoom';
@@ -113,6 +113,10 @@ function nextStep(r: RoomModel, joined: boolean, selected?: string): [number,str
     : [2, 'Add test funds to the Safe, then refresh its balance.'];
   const {payment} = slip;
   const number = `Slip Nº ${String(payment.nonce).padStart(4,'0')}`;
+  if (payment.nonce > safe.nonce) {
+    const missing = nextNonce(safe, room.slips);
+    if (missing < payment.nonce) return [3, `${number} is queued. Choose New payment to fill missing Nº ${String(missing).padStart(4,'0')} before sending this slip.`];
+  }
   if (funds(safe, payment) < BigInt(payment.value)) return [2, `${number} needs more test ${unit(payment)} in this Safe.`];
   const action = todo(slip, safe, room.slips, account.address);
   if (action === 'sign') return [4, `${number} · Review the recipients and amounts before signing.`];

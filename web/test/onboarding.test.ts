@@ -166,6 +166,10 @@ test('opens the selected slip first and guides the signer through a queued appro
   await render();
   expect(page.querySelector('.guide p')?.textContent).toContain('queued');
   expect(page.querySelector('.stamp')).toBeNull();
+  slips[0].moves.push({kind:'refuse',by:owner,seq:2});
+  await render();
+  expect(page.querySelector('.guide [aria-current]')?.textContent).toContain('Prepare');
+  expect(page.querySelector('.guide p')?.textContent).toContain('New payment to fill missing Nº 0000');
 });
 
 test('does not stamp a payroll when verification is unavailable', async () => {
