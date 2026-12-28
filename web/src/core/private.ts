@@ -262,6 +262,11 @@ const REASONS: Record<string, string> = {
   failed: 'BNB Chain rejected the withdrawal. Your money is still in the pool. Refresh and try again.',
 };
 
+/** Another tab or device can take a note out while this page still lists it. */
+const spentElsewhere = (e: unknown): never => {
+  throw /is not ACTIVE/.test(String(e)) ? new Error('This payment was already withdrawn. Check again to update the list.', { cause: e }) : e;
+};
+
 /** The fee comes out of the withdrawal, so the payee needs no BNB. */
 export const withdrawalFee = async (note: Received) => relayFee(note.value, relayGasPrice(await client.getGasPrice()), note.token);
 
@@ -281,7 +286,7 @@ export async function withdraw(me: PrivateKeyAccount, note: Received, to: Addres
     const { transactTx } = await s.prepareWithdraw({
       inputCommitments: [note.commitment], tokenId: note.token ?? NATIVE, amount: numberToHex(note.value - fee), feeAmount: numberToHex(fee), feeRecipient: zeroAddress,
       recipientAddress: to, processorAddress: RELAY,
-    } as never);
+    } as never).catch(spentElsewhere);
     const data: Hex = `${RELAY_CALL}${(transactTx as { data: Hex }).data.slice(10)}`;
     stage?.('Sending through a separate Nym identity · Waiting for BNB Chain…');
     const tx = await submitWithdrawal(data, own.ask);
@@ -315,7 +320,7 @@ export async function exit(me: PrivateKeyAccount, note: Received, stage?: Stage)
   const s = await session(me);
   await s.discoverNotes({ fromBlock: numberToHex(POOL_BLOCK) });
   stage?.('Proving the money is yours…');
-  const { ragequitTx } = await s.prepareRageQuit({ commitment: note.commitment });
+  const { ragequitTx } = await s.prepareRageQuit({ commitment: note.commitment }).catch(spentElsewhere);
   stage?.('Sending through Nym · Waiting for BNB Chain…');
   const { transactionHash } = await send(me, { to: POOL, data: ragequitTx.data as Hex }, false);
   taken.add(note.commitment);

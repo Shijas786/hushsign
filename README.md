@@ -131,7 +131,8 @@ We index finalized events and approve all recognized test deposits. The browser 
 
 - Testnet only. Payments are in BNB or USDT (`0x337610d27c682E347C9cD60BD4b3b107C9d34dDd` on BSC testnet).
 - Signing keys live in the browser. Clearing its data removes them unless you have a backup, so use testnet funds only.
-- The code has not been audited.
+- The code has not been audited. The Nym SDK in our mailbox pulls in Rust packages with known security advisories (`cargo audit` in `mailbox` lists them).
+- The mailbox takes encrypted messages from anyone, because it cannot know who is asking. Limits on message size, room size and total storage protect it, but a flood could fill it and pause new approvals. It cannot sign for a team or move money from a Safe.
 
 ## Run it
 
