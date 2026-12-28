@@ -45,11 +45,11 @@ function Balances({notes, price}: {notes: Received[]; price?: Quote}) {
 }
 
 type MoneyProps = {
-  note: Received; done: (entry: Withdrawal) => Promise<void>; busy: boolean; setBusy: (busy: boolean) => void;
+  note: Received; save: (entry: Withdrawal) => Promise<void>; remove: () => void; busy: boolean; setBusy: (busy: boolean) => void;
   price?: Quote; refresh: () => void;
 };
 
-function Money({note, done, busy, setBusy, price, refresh}: MoneyProps) {
+function Money({note, save, remove, busy, setBusy, price, refresh}: MoneyProps) {
   const [to, setTo] = useState('');
   const [review, setReview] = useState<'private' | 'exit'>();
   const fee = feeFor(note, price);
@@ -87,8 +87,9 @@ function Money({note, done, busy, setBusy, price, refresh}: MoneyProps) {
         {review === 'exit' ? <>
           <p>This sends the full note to your current wallet and publicly links it to this deposit. You pay gas in test BNB.</p>
           <code>{account.address}</code>
-          <Act id="exit" onBusy={setBusy} disabled={busy} steps={PLANS.exit} run={async stage =>
-            done({tx:await (await pool()).exit(account, note, stage), kind:'Public exit'})}>
+          <Act id="exit" onBusy={setBusy} disabled={busy} steps={PLANS.exit}
+            run={async stage => save({tx: await (await pool()).exit(account, note, stage), kind:'Public exit'})}
+            after={remove}>
             Exit publicly · {formatEther(note.value)} {unit(note)}
           </Act>
         </> : fee !== undefined && isAddress(to) && <>
@@ -99,14 +100,17 @@ function Money({note, done, busy, setBusy, price, refresh}: MoneyProps) {
             <dt>Relayer fee <small>· 0.1% plus estimated gas</small></dt><dd>{formatEther(fee)} {unit(note)}</dd>
             <dt>You receive</dt><dd><b>{formatEther(note.value - fee)} {unit(note)}</b></dd>
           </dl>
-          <Act id="withdraw" onBusy={setBusy} disabled={busy} steps={PLANS.withdraw} run={async stage => {
-            try { await done({tx:await (await pool()).withdraw(account, note, to, fee, stage), kind:'Private withdrawal'}); }
-            catch (e) {
-              setFailure((e as Error).message);
-              setReview(undefined);
-              refresh();
-            }
-          }}>Confirm private withdrawal</Act>
+          <Act id="withdraw" onBusy={setBusy} disabled={busy} steps={PLANS.withdraw}
+            run={async stage => {
+              try { await save({tx: await (await pool()).withdraw(account, note, to, fee, stage), kind:'Private withdrawal'}); }
+              catch (e) {
+                setFailure((e as Error).message);
+                setReview(undefined);
+                refresh();
+                throw e;
+              }
+            }}
+            after={remove}>Confirm private withdrawal</Act>
         </>}
       </div>
     </Modal>}
@@ -204,10 +208,11 @@ export function PrivatePay() {
     {notes?.map((n) => <Money key={n.commitment} note={n} price={price} refresh={() => {
       setPrice(undefined);
       setRetry(r => r + 1);
-    }} busy={busy} setBusy={setBusy} done={async entry => {
+    }} busy={busy} setBusy={setBusy} save={async entry => {
       setPaid(entry.tx);
       setUnsaved(false);
       await saveWithdrawal(entry).catch(() => setUnsaved(true));
+    }} remove={() => {
       setPrice(undefined);
       setNotes(all => all?.filter(x => x.commitment !== n.commitment));
     }} />)}

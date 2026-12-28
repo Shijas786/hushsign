@@ -299,7 +299,7 @@ export async function withdraw(me: PrivateKeyAccount, note: Received, to: Addres
     relaying = true;
     stage?.(STEPS.relay.doing);
     if (retryingOwn) stage?.('That gateway didn’t answer. Trying another.');
-    const tx = await submitWithdrawal(data, own.ask, () => stage?.(STEPS.confirm.doing));
+    const tx = await submitWithdrawal(data, own.ask, (hash) => stage?.(STEPS.confirm.doing, hash));
     taken.add(note.commitment);
     return tx;
   } finally {
@@ -307,13 +307,13 @@ export async function withdraw(me: PrivateKeyAccount, note: Received, to: Addres
   }
 }
 
-export async function submitWithdrawal(data: Hex, via: Ask, onReceived?: () => void): Promise<Hex> {
+export async function submitWithdrawal(data: Hex, via: Ask, onReceived?: (tx?: Hex) => void): Promise<Hex> {
   const chain = clientVia(via);
   const id = randomHex(16);
   for (let i = 0; i < 40; i++) {
     const { state, tx } = await poolRelay(id, data, via);
     if (state === 'done' && tx && isHash(tx)) {
-      if (!i) onReceived?.();
+      onReceived?.(tx);
       const [sent, receipt] = await Promise.all([chain.getTransaction({ hash: tx }), chain.getTransactionReceipt({ hash: tx })]);
       if (receipt.status !== 'success' || !sent.to || !isAddressEqual(sent.to, RELAY) || sent.input !== data) {
         throw new Error('The withdrawal receipt does not match. Check your private pay again.');
@@ -321,7 +321,7 @@ export async function submitWithdrawal(data: Hex, via: Ask, onReceived?: () => v
       return tx;
     }
     if (state && REASONS[state]) throw new Error(REASONS[state]);
-    if (!i) onReceived?.();
+    if (!i || (tx && isHash(tx))) onReceived?.(tx && isHash(tx) ? tx : undefined);
     await pause(3000);
   }
   throw new Error('BNB Chain has not confirmed the withdrawal yet. Refresh before trying again.');

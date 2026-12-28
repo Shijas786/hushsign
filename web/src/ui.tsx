@@ -65,7 +65,7 @@ export function Transit({stage}: {stage: string}) {
   </span>;
 }
 
-type Action = { children: ReactNode; run: (stage: Stage) => Promise<unknown>;
+type Action = { children: ReactNode; run: (stage: Stage) => Promise<unknown>; after?: (result: unknown) => unknown;
   onBusy?: (busy: boolean) => void; id?: string; busy?: string; disabled?: boolean; secondary?: boolean;
   /** Runs in this browser only, so it does not show the Nym journey. */
   local?: boolean;
@@ -75,7 +75,7 @@ type Action = { children: ReactNode; run: (stage: Stage) => Promise<unknown>;
 /** Long enough to see the last step sealed. */
 const SEALED = 1500;
 
-export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym…', disabled, secondary, local, steps }: Action) {
+export function Act({ children, run, after, onBusy, id, busy = 'Travelling through Nym…', disabled, secondary, local, steps }: Action) {
   const [plan, setPlan] = useState<Step[]>();
   const [marks, setMarks] = useState<Mark[]>([]);
   const [outcome, setOutcome] = useState<Outcome>('running');
@@ -91,19 +91,24 @@ export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym�
       setPlan(steps);
       setMarks([]);
       setOutcome('running');
+      let reported = false;
       const report: Stage = (text, tx) => {
         setStage(text);
-        if (steps) setMarks((m) => advance(m, steps, text, tx, Date.now()));
+        if (steps) {
+          reported = true;
+          setMarks((m) => advance(m, steps, text, tx, Date.now()));
+        }
       };
       try {
-        await run(report);
-        if (steps) {
+        const result = await run(report);
+        if (steps && reported) {
           setMarks((m) => finish(m, Date.now()));
           setOutcome('done');
           await new Promise((r) => setTimeout(r));
           if (alive.current) await new Promise((r) => setTimeout(r, SEALED));
           setPlan(undefined);
         }
+        if (alive.current) await after?.(result);
       } catch (e) {
         setMarks((m) => finish(m, Date.now()));
         setOutcome('failed');
