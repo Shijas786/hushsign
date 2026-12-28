@@ -39,7 +39,7 @@ vi.mock('@nymproject/sdk-full-fat', () => ({
   },
 }));
 
-const direct = vi.fn(async (_url: string) => ({}));
+const direct = vi.fn(async (_url: string) => ({ ok: true }));
 const sent = () => nym.sent as Message[];
 const service = (f: Answer) => { nym.answer = f; };
 const load = async () => ({ net: await import('../src/core/net'), chain: await import('../src/core/chain') });
@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   // Nym's directory is the only host the app may reach directly.
-  expect(direct.mock.calls.filter(([url]) => url !== 'https://validator.nymtech.net/api/')).toEqual([]);
+  expect(direct.mock.calls.filter(([url]) => url !== 'https://validator.nymtech.net/api/v1/api-status/health')).toEqual([]);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -98,9 +98,12 @@ test('the browser may contact only the listed Nym gateways', () => {
   expect(connect).toEqual(["'self'", 'blob:', 'data:', 'https://validator.nymtech.net', ...GATEWAYS.map((g) => `wss://${g.host}:9001`)]);
 });
 
-test('if Nym’s directory is down, the app says so without trying every gateway', async () => {
+test.each([
+  ['unreachable', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ['failing', async () => ({ ok: false })],
+])('if Nym’s directory is %s, the app says so without trying every gateway', async (_, answer) => {
   nym.up = false;
-  direct.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  direct.mockImplementationOnce(answer);
   const { net } = await load();
   expect((await settle(net.mailGet('room', 0))).error).toBeTruthy();
   expect(nym.dialled).toHaveLength(1);

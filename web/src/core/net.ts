@@ -92,7 +92,7 @@ const order = GATEWAYS.map((g) => ({ g, at: Math.random() })).sort((a, b) => a.a
 let dialled = 0;
 
 /** Without Nym's directory no gateway can work, so there is no point trying the rest. */
-const directoryUp = () => fetch(NYM_API, { method: 'HEAD', mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(5_000) }).then(() => true, () => false);
+const directoryUp = () => fetch(`${NYM_API}v1/api-status/health`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
 
 export type Ask = (what: string, body: object, signal?: AbortSignal) => Promise<Reply>;
 
