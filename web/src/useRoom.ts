@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isAddressEqual, type Address, type Hex } from 'viem';
 import { client, readSafe, send } from './core/chain';
-import { me, savedRooms, saveRoom, type RoomUpdate } from './core/local';
+import { markDelivered, me, savedRooms, saveRoom, type RoomUpdate } from './core/local';
 import { mailGet, mailPut } from './core/net';
 import { buildRoom, emptyRoom, funds, nextNonce, pack, signPayment, slipStatus, todo, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
 import { BATCH, createdSafe, createSafeCall, executeCall, paymentHash, paying, unit, type Payee } from './core/safe';
@@ -32,7 +32,7 @@ export function useRoom(secret: string) {
   const [loaded, setLoaded] = useState(false);
   const [chainProblem, setChainProblem] = useState('');
   const saved = () => savedRooms().find(s => s.secret === secret);
-  const [pending, setPending] = useState(() => saved()?.pending);
+  const [pending, setPending] = useState(() => saved()?.pending?.[0]);
   const [unsaved, setUnsaved] = useState(false);
   const refreshId = useRef(0);
   const [problem, setProblem] = useState('');
@@ -78,16 +78,20 @@ export function useRoom(secret: string) {
   }, [address]);
 
   // A confirmed chain write must never be retried just to deliver a room message.
-  const remember = (pending?: RoomUpdate) => saveRoom({ secret, name: saved()?.name ?? 'Signing room', pending });
+  const acknowledge = async (entry: RoomUpdate) => {
+    await markDelivered(secret, entry);
+    setPending(saved()?.pending?.[0]);
+    setUnsaved(false);
+  };
   const delivered = (entry: RoomUpdate) => entry.kind === 'safe'
     ? latest.current.safes.some(s => isAddressEqual(s, entry.safe))
     : latest.current.slips.some(s => s.hash === entry.hash && s.sent.includes(entry.tx));
   const publish = async (entry: RoomUpdate, stage?: Stage) => {
-    const stored = await remember(entry).then(() => true, () => false);
+    const stored = await saveRoom({ secret, name: saved()?.name ?? 'Signing room', pending: [entry] }).then(() => true, () => false);
     try {
       await post(entry, stage);
       if (!delivered(entry)) throw new Error('Room update missing.');
-      if (stored) await remember();
+      if (stored) await acknowledge(entry);
     } catch {
       setPending(entry);
       setUnsaved(!stored);
@@ -132,9 +136,7 @@ export function useRoom(secret: string) {
         await post(pending, stage);
         if (!delivered(pending)) throw new Error('Update not visible yet. Retry the room update.');
       }
-      await remember();
-      setPending(undefined);
-      setUnsaved(false);
+      await acknowledge(pending);
       await refresh();
     },
     myBalance: () => client.getBalance({ address: account.address }),

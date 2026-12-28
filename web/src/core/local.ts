@@ -9,7 +9,7 @@ const ROOMS = 'hushsign.rooms';
 const VAULT = 'hushsign.vault';
 
 export type RoomUpdate = {kind: 'safe'; safe: Address} | {kind: 'sent'; hash: Hex; tx: Hex};
-export type SavedRoom = { secret: string; name: string; opened?: boolean; trial?: boolean; safe?: Address; pending?: RoomUpdate };
+export type SavedRoom = { secret: string; name: string; opened?: boolean; trial?: boolean; safe?: Address; pending?: RoomUpdate[] };
 export type Withdrawal = { tx: Hex; kind: 'Private withdrawal' | 'Public exit' };
 
 export type Wallet = { key: Hex; rooms: SavedRoom[]; withdrawals?: Withdrawal[] };
@@ -40,12 +40,24 @@ function cleanHistory(list: Withdrawal[] = []) {
   return list.filter(w => isHash(w?.tx) && ['Private withdrawal', 'Public exit'].includes(w.kind));
 }
 
+const reference = (entry: RoomUpdate) => entry.kind === 'safe' ? entry.safe : entry.tx;
+
+function mergeUpdates(current: RoomUpdate[] = [], incoming: RoomUpdate[] = []) {
+  const entries = new Map<string, RoomUpdate>();
+  for (const entry of [...current, ...incoming]) {
+    if (entry?.kind === 'safe' && isAddress(entry.safe) ||
+        entry?.kind === 'sent' && isHash(entry.hash) && isHash(entry.tx)) {
+      entries.set(reference(entry), entry);
+    }
+  }
+  return entries.size ? [...entries.values()] : undefined;
+}
+
 function cleanRooms(rooms: SavedRoom[]) {
   return rooms.filter(r => /^[\w-]{43}$/.test(r?.secret)).map(r => ({
     secret: r.secret, name: String(r.name), opened: !!r.opened, trial: !!r.trial,
     ...(r.safe && isAddress(r.safe) && { safe: r.safe }),
-    ...(r.pending && (r.pending.kind === 'safe' && isAddress(r.pending.safe) ||
-      r.pending.kind === 'sent' && isHash(r.pending.hash) && isHash(r.pending.tx)) && { pending: r.pending }),
+    pending: mergeUpdates([], Array.isArray(r.pending) ? r.pending : r.pending ? [r.pending] : []),
   }));
 }
 
@@ -106,7 +118,13 @@ export async function protectWallet(password?: string, restored?: Wallet, signal
   const history = same ? current.withdrawals ?? [] : [];
   const wallet = {
     key: restored?.key ?? legacy ?? generatePrivateKey(),
-    rooms: [...rooms, ...imported.filter(r => !rooms.some(i => i.secret === r.secret))],
+    rooms: [
+      ...rooms.map(room => {
+        const backup = imported.find(r => r.secret === room.secret);
+        return backup ? { ...room, safe: room.safe ?? backup.safe, pending: mergeUpdates(room.pending, backup.pending) } : room;
+      }),
+      ...imported.filter(r => !rooms.some(i => i.secret === r.secret)),
+    ],
     withdrawals: [...history, ...cleanHistory(restored?.withdrawals).filter(w => !history.some(i => i.tx === w.tx))],
   };
   const record = await sealWallet(wallet, encryption, { salt: toB64(salt), credential });
@@ -153,8 +171,18 @@ async function updateWallet(change: (latest: Wallet) => Wallet) {
 
 export const saveRoom = (room: SavedRoom) => updateWallet(latest => {
   const existing = latest.rooms.find(r => r.secret === room.secret);
-  return { ...latest, rooms: [{ ...existing, ...room }, ...latest.rooms.filter(r => r.secret !== room.secret)] };
+  const pending = mergeUpdates(existing?.pending, room.pending);
+  return { ...latest, rooms: [{ ...existing, ...room, pending }, ...latest.rooms.filter(r => r.secret !== room.secret)] };
 });
+
+export const markDelivered = (secret: string, entry: RoomUpdate) => updateWallet(latest => ({
+  ...latest,
+  rooms: latest.rooms.map(room => {
+    if (room.secret !== secret || !room.pending) return room;
+    const rest = room.pending.filter(item => reference(item) !== reference(entry));
+    return { ...room, pending: rest.length ? rest : undefined };
+  }),
+}));
 
 export const saveWithdrawal = (entry: Withdrawal) => updateWallet(latest => ({
   ...latest, withdrawals: [entry, ...(latest.withdrawals ?? []).filter(w => w.tx !== entry.tx)],
