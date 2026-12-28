@@ -162,7 +162,14 @@ test('opens the selected slip first and guides the signer through a queued appro
   expect(page.querySelector('.slip-heading')?.textContent).toContain('0001');
   expect(page.querySelector('.guide [aria-current]')?.textContent).toContain('Approve');
   expect(page.querySelector('.guide p')?.textContent).toContain('0001');
+  model.safe!.balance = 1n;
+  await render();
+  expect(page.querySelector('.guide [aria-current]')?.textContent).toContain('Approve');
+  expect(page.querySelector('.guide p')?.textContent).toContain('sign now');
   model.room.slips[1].sigs.push({by:owner,sig:'0xab',at:1});
+  await render();
+  expect(page.querySelector('.guide [aria-current]')?.textContent).toContain('Fund Safe');
+  model.safe!.balance = 100n;
   await render();
   expect(page.querySelector('.guide p')?.textContent).toContain('queued');
   expect(page.querySelector('.stamp')).toBeNull();
