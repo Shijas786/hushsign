@@ -34,7 +34,7 @@ export function Copy({value, label}: {value: string; label?: string}) {
 
 export function Problem({message}: {message: string}) {
   if (outdated(message)) return <p role="alert"><AlertCircle size={18}/>
-    <span>This page couldn’t load a file it needs. Hushsign may have been updated since you opened it. Refresh, then unlock your wallet again.<br/>
+    <span>This page couldn’t load a file it needs. Hushsign may have been updated since you opened it. Copy anything you typed but haven’t sent, refresh, then unlock your wallet again.<br/>
     <button type="button" className="secondary" onClick={() => location.reload()}>Refresh</button></span></p>;
   const reason = /insufficient funds|exceeds the balance|not enough funds/i.test(message)
     ? 'Your wallet needs more test BNB for gas. Fund the signing wallet, not the Safe.'
