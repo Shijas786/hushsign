@@ -4,18 +4,21 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { parseEther } from 'viem';
 import { Home } from '../src/Home';
+import { Dashboard } from '../src/Dashboard';
 import { NewPayment } from '../src/NewPayment';
 import { PrivatePay } from '../src/PrivatePay';
 import type { RoomModel } from '../src/RoomPage';
-import { lockWallet, protectWallet, savedRooms, unlocked } from '../src/core/local';
+import { lockWallet, protectWallet, savedRooms, saveRoom, unlocked, withdrawals } from '../src/core/local';
+import { newSecret } from '../src/core/seal';
 import { WalletGate } from '../src/WalletGate';
 import { USDT } from '../src/core/safe';
-import { isSetUp, received, setUp } from '../src/core/private';
+import { exit, isSetUp, received, setUp, withdraw } from '../src/core/private';
 import { verifyPayment } from '../src/core/verify';
 
 vi.mock('../src/core/verify', () => ({ verifyPayment: vi.fn() }));
 vi.mock('../src/core/private', () => ({
   warm: vi.fn(), isSetUp: vi.fn(), setUp: vi.fn(), received: vi.fn(), withdrawalFee: async () => 1n,
+  exit: vi.fn(), withdraw: vi.fn(),
 }));
 
 let root: Root;
@@ -33,6 +36,44 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 const click = (selector: string) => act(async () => { page.querySelector<HTMLButtonElement>(selector)!.click(); });
+
+test('requires confirmation of each exit and lists only confirmed links in the dashboard', async () => {
+  await protectWallet('test password');
+  const secret = newSecret();
+  await saveRoom({secret, name:'Payroll', opened:true});
+  const tx = `0x${'af'.repeat(32)}` as const;
+  vi.mocked(isSetUp).mockResolvedValue(true);
+  vi.mocked(received).mockResolvedValue([{label:'0x01', commitment:'0x01', value:parseEther('1'), approved:true}]);
+  vi.mocked(withdraw).mockResolvedValue(tx);
+  await act(async () => root.render(createElement(PrivatePay)));
+  await click('[data-note] details button');
+  expect(page.querySelector('dialog')?.textContent).toContain('publicly links');
+  await click('dialog .icon');
+  expect(exit).not.toHaveBeenCalled();
+  const input = page.querySelector<HTMLInputElement>('.to')!;
+  const destination = `0x${'12'.repeat(20)}`;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, destination);
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+  });
+  await click('[data-note] .action button');
+  expect(page.querySelector('dialog')?.textContent).toContain(destination);
+  expect(page.querySelector('dialog')?.textContent).toContain('0.999999999999999999');
+  expect(withdraw).not.toHaveBeenCalled();
+  expect(withdrawals()).toHaveLength(0);
+  await act(async () => {
+    page.querySelector<HTMLButtonElement>('#withdraw')!.click();
+    await vi.waitFor(() => expect(withdrawals()).toHaveLength(1));
+  });
+  expect(withdraw).toHaveBeenCalledOnce();
+  expect(page.querySelector('[data-note]')).toBeNull();
+  const lock = vi.fn();
+  await act(async () => root.render(createElement(Dashboard, {activity:false, lock})));
+  expect(page.querySelector(`a[href="#/room/${secret}"]`)?.textContent).toContain('Payroll');
+  await act(async () => root.render(createElement(Dashboard, {activity:true, lock})));
+  expect(page.querySelector(`a[href$="${tx}"]`)?.textContent).toContain('Private withdrawal');
+  expect(page.textContent).not.toContain(destination);
+});
 
 test('separates a new team room, the payee link and the automated signer', async () => {
   await protectWallet('test password');

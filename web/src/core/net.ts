@@ -8,6 +8,10 @@ export const MAILBOX: string = import.meta.env.VITE_MAILBOX ?? '';
 const NYM_API = 'https://validator.nymtech.net/api/';
 
 const calls: Call[] = [];
+const record = (call: Call) => {
+  calls.push(call);
+  if (calls.length > 500) calls.shift();
+};
 const watchers = new Set<() => void>();
 let link: Link = 'off';
 let snapshot: { calls: Call[]; link: Link } = { calls: [], link };
@@ -22,7 +26,7 @@ const setLink = (v: Link) => { link = v; changed(); };
 
 async function logged<T>(c: Omit<Call, 'at'>, run: () => Promise<T>): Promise<T> {
   const call: Call = { ...c, at: Date.now() };
-  calls.push(call);
+  record(call);
   changed();
   const t = performance.now();
   try {
@@ -61,9 +65,14 @@ async function startNym() {
       worker = this;
     }
   };
-  const starting = createNymMixnetClient();
-  globalThis.Worker = Native;
-  const nym = await starting;
+  const starting = (() => {
+    try { return createNymMixnetClient(); }
+    finally { globalThis.Worker = Native; }
+  })();
+  const nym = await within(starting, 30_000, 'Nym did not connect.').catch(e => {
+    worker?.terminate();
+    throw e;
+  });
   const stop = () => void within(nym.client.stop(), 3000, 'timeout').catch(() => {}).finally(() => worker?.terminate());
   return { nym, stop };
 }
@@ -108,6 +117,7 @@ const openMail = () => (mail ??= (async () => {
 async function retire(old: Mail) {
   if ((await mail?.catch(() => undefined)) !== old) return;
   mail = undefined;
+  setLink('failed');
   setTimeout(old.stop, 20_000);
 }
 
@@ -124,7 +134,12 @@ async function ask(what: string, body: object): Promise<Reply> {
       for (let i = 0; i < 6; i++) {
         const m = await openMail().catch(openMail);
         const got = new Promise<Reply>((r) => waiting.set(req, r));
-        await m.send({ ...body, req, from: m.address });
+        try {
+          await within(m.send({ ...body, req, from: m.address }), 8_000, 'Nym gateway timed out.');
+        } catch {
+          await retire(m);
+          continue;
+        }
         const r = await within(got, 8_000, 'timeout').catch(() => null);
         if (r?.error) throw new Error(`Hushsign said: ${r.error}`);
         if (r) return r;
@@ -159,7 +174,7 @@ export const poolRelay = (id: string, data: string) => ask('Send a private withd
 export const siteFile = (path: string) => logged(
   { what: 'Load a proving file', to: location.host, route: 'direct', why: 'It is a public file of this website, the same for everyone.' },
   async () => {
-    const r = await fetch(path);
+    const r = await fetch(path, { signal: AbortSignal.timeout(120_000) });
     if (!r.ok) throw new Error('A proving file did not load. Check your connection and try again.');
     return new Uint8Array(await r.arrayBuffer());
   },
@@ -171,7 +186,7 @@ export const exitIp = async () => (await ask('Check the relay’s outbound IP', 
 export const homeIp = () => logged(
   { what: 'Look up your own IP', to: location.host, route: 'direct', why: 'You asked for it. Only this website sees it.' },
   async () => {
-    const r = await fetch('/api/ip', { cache: 'no-store' });
+    const r = await fetch('/api/ip', { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
     if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw new Error('IP comparison requires the hosted site’s IP endpoint.');
     return ((await r.json()) as { ip: string }).ip;
   },
@@ -185,7 +200,7 @@ export async function tryBypass(): Promise<{ blocked: boolean; host: string }> {
   const seen = (e: SecurityPolicyViolationEvent) => { if (e.blockedURI.includes(host)) blocked = true; };
   document.addEventListener('securitypolicyviolation', seen);
   const call: Call = { at: Date.now(), what: 'Bypass test', to: host, route: 'direct', why: 'Deliberate attempt to skip Nym.' };
-  calls.push(call);
+  record(call);
   await fetch(url, { method: 'POST', body: '{}' }).catch(() => {});
   await new Promise((r) => setTimeout(r, 200));
   document.removeEventListener('securitypolicyviolation', seen);

@@ -75,7 +75,7 @@ export function TryRoom({r, secret}: {r: RoomModel; secret: string}) {
   if (slip) {
     const signed = status?.valid.some((s) => s.by === me);
     return <p className="guide" role="status">
-      {paid ? <><Stamp />Public payment sent through Nym. <a href="#/">Start private payroll with your team</a></>
+      {paid ? <><Stamp />Check the receipt in History. <a href="#/">Start private payroll with your team</a></>
         : status?.state === 'ready' ? <><Feather />Our automated signer approved. Send the payment to BNB Chain.</>
         : signed ? <><Check />You signed. Our signer checks the slip next.</>
         : <><Feather />Your turn. Check the slip, then sign it.</>}

@@ -185,16 +185,40 @@ export function RoomPage({secret}: {secret: string}) {
   const mine = r.room.members.some((m) => m.address === r.account.address);
   const owner = r.safe?.owners.some((a) => isAddressEqual(a, r.account.address));
   useEffect(() => {
-    if (r.loaded) void saveRoom({secret, name: r.address ? 'Safe ' + short(r.address) : 'Signing room'})
+    if (r.loaded && (!saved?.safe || (r.address && isAddressEqual(r.address, saved.safe)))) void saveRoom({secret, name: r.address ? 'Safe ' + short(r.address) : 'Signing room',
+      ...(r.address && {safe:r.address})})
       .catch(() => setSaveProblem('Could not save this room. Keep your private invitation link and reload.'));
   }, [r.loaded, r.address, secret]);
 
-  if (!r.loaded) return <main className="loader">
+  if (!r.loaded && !r.pending) return <main className="loader">
     <img src={wax} alt="" width="100"/><h1>Opening the room</h1>
     <Transit stage="Collecting sealed messages…"/>
     {r.problem && <><Problem message={r.problem}/><p>Retrying automatically through Nym.</p></>}
   </main>;
 
+  if (r.pending) return <main className="records private-pay">
+    <div className="page-title"><h1>Update the room</h1></div>
+    <section className="paper form">
+      <h2>{r.pending.kind === 'safe' ? 'Safe created' : 'Payment confirmed'}</h2>
+      {r.dismissConflict
+        ? <p>This room already uses another Safe. Save the address below to open it in a new room. Dismissing this update won’t change either Safe.</p>
+        : <p>BNB Chain confirmed this transaction, but the room didn’t sync. Retry the update only. No extra gas or signature for a transaction is needed.</p>}
+      <div className="row"><code>{r.pending.kind === 'safe' ? r.pending.safe : r.pending.tx}</code>
+        <Copy value={r.pending.kind === 'safe' ? r.pending.safe : r.pending.tx} label="Copy"/></div>
+      {r.pending.kind === 'sent' && <a href={`#/verify/${r.pending.tx}`}>Verify payment <ArrowUpRight size={15}/></a>}
+      {r.unsaved && <Problem message="Could not save the update here. Copy the reference before leaving."/>}
+      {r.dismissConflict
+        ? <Act local busy="Updating wallet…" run={r.dismissConflict}>I saved the address · Dismiss update</Act>
+        : <Act run={r.sync}>Retry room update</Act>}
+    </section>
+  </main>;
+  if (saved?.safe && (!r.address || !isAddressEqual(saved.safe, r.address))) return <main className="records private-pay">
+    <div className="page-title"><h1>Room unavailable</h1></div>
+    <section className="paper form"><p>The mailbox didn’t return this Safe. Rooms can expire after 30 days without new messages. Keep the Safe address and open it in a new room with your original owners.</p>
+      <div className="row"><code>{saved.safe}</code><Copy value={saved.safe}/></div>
+      <a href="#/dashboard">Go to dashboard</a>
+    </section>
+  </main>;
   return <main>
     <div className="page-title">
       <div><Chain /><h1>{trial ? 'Public payment' : 'Signing room'}</h1></div>

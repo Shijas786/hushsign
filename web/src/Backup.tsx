@@ -11,7 +11,7 @@ function Save() {
   const [again, setAgain] = useState('');
   const [saved, setSaved] = useState(false);
   return <>
-    <p>The file holds your signing key and room links, locked with a password. Without the password, nobody can open it, including us.</p>
+    <p>The file holds your signing key, rooms and saved withdrawal links, locked with a password. Without the password, nobody can open it, including us.</p>
     <label>Password<input id="backup-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
     <label>Repeat password<input id="backup-again" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
     <Act id="backup" local busy="Locking the file…" run={async () => {

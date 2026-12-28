@@ -6,6 +6,7 @@ import { lockWallet, unlocked, walletChanged } from './core/local';
 import { WalletGate } from './WalletGate';
 import { RoomPage } from './RoomPage';
 import { Home, startRoom } from './Home';
+import { Dashboard } from './Dashboard';
 import { PrivatePay } from './PrivatePay';
 import { Protect } from './Protect';
 import { Problem, useNet } from './ui';
@@ -30,13 +31,15 @@ function App() {
   const [ready, setReady] = useState(unlocked);
   const [problem, setProblem] = useState('');
   const starting = path === '/start' || path === '/public';
-  const needsWallet = secret || path === '/pay' || path === 'rooms' || starting;
+  const dashboard = ['/dashboard', '/withdrawals', '/rooms', 'rooms'].includes(path);
+  const needsWallet = secret || path === '/pay' || dashboard || starting;
   const page = needsWallet && !ready ? <WalletGate key={path} payee={path === '/pay'} done={() => {
     if (starting) {
       void startRoom(path === '/public').catch(() => setProblem('Could not save this room. Check browser storage and reload.'))
         .finally(() => setReady(true));
     } else setReady(true);
   }} /> : secret ? <RoomPage key={secret} secret={secret} />
+    : dashboard || starting ? <Dashboard activity={path === '/withdrawals'} lock={lock} />
     : path === '/routing' ? <Routing /> : path === '/pay' ? <PrivatePay /> : path === '/protect' ? <Protect /> : verify ? <Verify initial={verify[1] || ''} key={path} />
     : path.startsWith('/room/') ? <main className="loader"><h1>Incomplete invitation</h1><p>Ask for the full private link, including the room key.</p></main> : <Home />;
   useEffect(() => {
@@ -49,18 +52,19 @@ function App() {
     <header>
       <a className="brand" href="#/"><img src={mark} alt="" width="34" height="34" />Hushsign</a>
       <nav>
-        {last && !secret ? <a href={`#/room/${last}`}>Back to room</a> : <a href="#how">How it works</a>}
+        <a aria-current={dashboard && 'page'} href="#/dashboard">Dashboard</a>
         <a aria-current={path === '/pay' && 'page'} href="#/pay">Private pay</a>
+        <a aria-current={!!verify && 'page'} href="#/verify">Verify payment</a>
+        {last && !secret ? <a href={`#/room/${last}`}>Back to room</a> : <a href="#how">How it works</a>}
         <a aria-current={path === '/routing' && 'page'} href="#/routing">Routing report</a>
         <a aria-current={path === '/protect' && 'page'} href="#/protect">What we protect</a>
-        <a aria-current={!!verify && 'page'} href="#/verify">Verify payment</a>
       </nav>
       <a href="#/routing" className={`nym ${link}`}><i/>Nym {{off:'standby', connecting:'connecting', ready:'connected', failed:'offline'}[link]}</a>
     </header>
     {problem && <Problem message={problem} />}
     {page}
     <footer><span>Hushsign &nbsp; / &nbsp; BSC testnet</span>
-      {ready && <button className="secondary" onClick={lock}>Lock wallet</button>}
+      {ready && !dashboard && !starting && <button className="secondary" onClick={lock}>Lock wallet</button>}
       <span>Browser keys are for testnet only. Never send real funds.</span></footer>
   </>;
 }

@@ -9,7 +9,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { BATCH, readBatch, readTransfer, safeAbi, safeTypedData, USDT } from '../src/core/safe';
 import { newSecret } from '../src/core/seal';
-import { lockWallet, protectWallet } from '../src/core/local';
+import { lockWallet, protectWallet, savedRooms, saveRoom } from '../src/core/local';
 import { slipStatus } from '../src/core/room';
 import { useRoom } from '../src/useRoom';
 
@@ -207,6 +207,53 @@ test('two people open a room, create a Safe and pay a payroll in each currency',
     await expect(ana.do((r) => r.pay(last(ana)))).rejects.toThrow('not ready');
     expect(coins.get(safe)).toBe(79n);
   }
+});
+
+test('does not sign a stale request after another owner has refused it', async () => {
+  const { ana, ben, safe } = await team();
+  bnb.set(safe, 100n);
+  await ana.do(r => r.propose([{to:person(),value:'5'}], ''));
+  await until(() => !!last(ben));
+  const old = last(ben);
+  await ana.do(r => r.refuse(last(ana)));
+  await expect(ben.do(r => r.sign(old))).rejects.toThrow('no longer awaiting');
+  expect(last(ben).sigs).toHaveLength(0);
+});
+
+test('a conflicting Safe can be dismissed without replacing the room Safe', async () => {
+  const secret = newSecret();
+  const ana = await openAs(secret, true);
+  await ana.do(r => r.join('Ana'));
+  const other = person();
+  await ana.do(() => saveRoom({secret, name:'Payroll', pending:[{kind:'safe', safe:other}]}));
+  const safe = await ana.do(r => r.createSafe(1));
+  expect(ana.seen.r.pending).toEqual({kind:'safe', safe:other});
+  await expect(ana.do(r => r.sync())).rejects.toThrow('another Safe');
+  await ana.do(r => r.dismissConflict!());
+  expect(savedRooms()[0].pending).toBeUndefined();
+  expect(ana.seen.r.pending).toBeUndefined();
+  expect(ana.seen.r.address).toBe(safe);
+  expect(ana.seen.r.room.safes).toEqual([safe]);
+});
+
+test('retries only the room update when delivery fails after chain confirmation', async () => {
+  const { ana, ben, safe } = await team();
+  bnb.set(safe, 100n);
+  const to = person();
+  await ana.do(r => r.propose([{to,value:'5'}], ''));
+  await ana.do(r => r.sign(last(ana)));
+  await until(() => last(ben)?.sigs.length === 1);
+  await ben.do(r => r.sign(last(ben)));
+  mailDown = true;
+  const tx = await ben.do(r => r.pay(last(ben)));
+  expect(ben.seen.r.pending).toMatchObject({kind:'sent',tx});
+  expect(bnb.get(to)).toBe(5n);
+  await expect(ben.do(r => r.pay(last(ben)))).rejects.toThrow('Sync');
+  mailDown = false;
+  await ben.do(r => r.sync());
+  expect(ben.seen.r.pending).toBeUndefined();
+  expect(bnb.get(to)).toBe(5n);
+  await until(() => last(ana).sent.includes(tx));
 });
 
 test('the mailbox never holds a readable name, note or address', async () => {

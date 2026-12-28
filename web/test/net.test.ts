@@ -28,7 +28,7 @@ vi.mock('@nymproject/sdk-full-fat', () => ({
         send: async ({ payload }: { payload: { message: string } }) => {
           const m = JSON.parse(payload.message);
           nym.sent.push(m);
-          const r = nym.answer(m as never);
+          const r = await nym.answer(m as never);
           if (r) received({ args: { payload: JSON.stringify({ req: m.req, ...r }) } });
         },
       },
@@ -110,6 +110,17 @@ test('if the service never answers, the request fails instead of going direct', 
   const { error } = await settle(net.mailGet('room', 0));
   expect(error?.message).toContain('Nothing was sent another way');
   expect(sent()).toHaveLength(6);
+  expect(net.netState().link).toBe('failed');
+});
+
+test('retires a stuck Nym send and reconnects without changing the message id', async () => {
+  service(m => m.from === 'client-1' ? new Promise(() => {}) : {items:[]});
+  const { net } = await load();
+  const result = await settle(net.mailGet('room', 0));
+  expect(result.value?.items).toEqual([]);
+  expect(sent()).toHaveLength(2);
+  expect(sent()[1].req).toBe(sent()[0].req);
+  expect(net.netState().link).toBe('ready');
 });
 
 test('an incomplete chain answer is refused', async () => {

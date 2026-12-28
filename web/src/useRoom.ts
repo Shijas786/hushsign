@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Address, Hex } from 'viem';
+import { isAddressEqual, type Address, type Hex } from 'viem';
 import { client, readSafe, send } from './core/chain';
-import { me, savedRooms } from './core/local';
+import { markDelivered, me, savedRooms, saveRoom, type RoomUpdate } from './core/local';
 import { mailGet, mailPut } from './core/net';
-import { buildRoom, emptyRoom, funds, nextNonce, pack, signPayment, slipStatus, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
+import { buildRoom, emptyRoom, funds, nextNonce, pack, signPayment, slipStatus, todo, unpack, type Entry, type Room, type SafeState, type Slip } from './core/room';
 import { BATCH, createdSafe, createSafeCall, executeCall, paymentHash, paying, unit, type Payee } from './core/safe';
 import { open, randomHex, roomKeys, seal, type RoomKeys } from './core/seal';
-import { knownSafe } from './core/verify';
+import { executed, knownSafe } from './core/verify';
 
 const POLL = 5000;
 type Stage = (text: string) => void;
@@ -31,12 +31,17 @@ export function useRoom(secret: string) {
   const latest = useRef<Room>(emptyRoom());
   const [loaded, setLoaded] = useState(false);
   const [chainProblem, setChainProblem] = useState('');
+  const saved = () => savedRooms().find(s => s.secret === secret);
+  const [pending, setPending] = useState(() => saved()?.pending?.[0]);
+  const [unsaved, setUnsaved] = useState(false);
+  const refreshId = useRef(0);
   const [problem, setProblem] = useState('');
   const keys = useRef<Promise<RoomKeys>>(undefined);
   const log = useRef<Entries>([]);
   const seen = useRef(0);
   const turn = useRef<Promise<void>>(Promise.resolve());
   const address = room.safes[0];
+  const conflict = pending?.kind === 'safe' && address && !isAddressEqual(address, pending.safe);
 
   const collect = useCallback(() => {
     turn.current = turn.current.catch(() => {}).then(async () => {
@@ -62,13 +67,37 @@ export function useRoom(secret: string) {
 
   const refresh = useCallback(async () => {
     if (!address) return;
+    const id = ++refreshId.current;
     try {
-      setSafe(await readSafe(address));
+      const state = await readSafe(address);
+      if (id !== refreshId.current) return;
+      setSafe(state);
       setChainProblem('');
     } catch (e) {
-      setChainProblem((e as Error).message);
+      if (id === refreshId.current) setChainProblem((e as Error).message);
     }
   }, [address]);
+
+  // A confirmed chain write must never be retried just to deliver a room message.
+  const acknowledge = async (entry: RoomUpdate) => {
+    await markDelivered(secret, entry);
+    setPending(saved()?.pending?.[0]);
+    setUnsaved(false);
+  };
+  const delivered = (entry: RoomUpdate) => entry.kind === 'safe'
+    ? !!latest.current.safes[0] && isAddressEqual(latest.current.safes[0], entry.safe)
+    : latest.current.slips.some(s => s.hash === entry.hash && s.sent.includes(entry.tx));
+  const publish = async (entry: RoomUpdate, stage?: Stage) => {
+    const stored = await saveRoom({ secret, name: saved()?.name ?? 'Signing room', pending: [entry] }).then(() => true, () => false);
+    try {
+      await post(entry, stage);
+      if (!delivered(entry)) throw new Error('Room update missing.');
+      if (stored) await acknowledge(entry);
+    } catch {
+      setPending(entry);
+      setUnsaved(!stored);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -76,8 +105,9 @@ export function useRoom(secret: string) {
     const loop = async () => {
       try {
         await collect();
+        if (!live) return;
         // Claims the room before anyone joins, so sharing the link early cannot give it away.
-        if (!latest.current.opener && savedRooms().some((s) => s.secret === secret && s.opened)) await post({ kind: 'open' });
+        if (!latest.current.opener && saved()?.opened && !saved()?.safe && !saved()?.pending) await post({ kind: 'open' });
         if (live) setLoaded(true);
         if (live) setProblem('');
       } catch (e) {
@@ -93,7 +123,24 @@ export function useRoom(secret: string) {
   useEffect(() => { void refresh(); }, [refresh, progress]);
 
   return {
-    account, room, safe, address, loaded, problem, chainProblem, refresh,
+    account, room, safe, address, loaded, problem, chainProblem, refresh, pending, unsaved,
+    dismissConflict: conflict ? () => acknowledge(pending) : undefined,
+    sync: async (stage?: Stage) => {
+      if (!pending) return;
+      await collect();
+      if (pending.kind === 'safe' && latest.current.safes.length && !delivered(pending)) {
+        throw new Error('This room already has another Safe. Open the saved Safe in a new room.');
+      }
+      if (!delivered(pending)) {
+        if (pending.kind === 'sent' ? !latest.current.slips.some(s => s.hash === pending.hash) : latest.current.opener !== account.address) {
+          throw new Error('The original room is unavailable. Keep the reference and open the Safe in a new room.');
+        }
+        await post(pending, stage);
+        if (!delivered(pending)) throw new Error('Update not visible yet. Retry the room update.');
+      }
+      await acknowledge(pending);
+      await refresh();
+    },
     myBalance: () => client.getBalance({ address: account.address }),
     join: (name: string, stage?: Stage) => post({ kind: 'join', name }, stage),
     openSafe: async (a: Address, stage?: Stage) => {
@@ -102,6 +149,7 @@ export function useRoom(secret: string) {
       await post({ kind: 'safe', safe: a }, stage);
     },
     createSafe: async (threshold: number, stage?: Stage) => {
+      if (pending) throw new Error('Sync the confirmed transaction first.');
       await collect();
       const { members, safes, opener } = latest.current;
       if (safes.length) throw new Error('This room already has a Safe.');
@@ -111,7 +159,7 @@ export function useRoom(secret: string) {
       stage?.('Creating the Safe through Nym…');
       const receipt = await send(account, createSafeCall(owners, threshold, BigInt(`0x${randomHex(16)}`)));
       const made = createdSafe(receipt);
-      await post({ kind: 'safe', safe: made }, stage);
+      await publish({ kind: 'safe', safe: made }, stage);
       return made;
     },
     propose: async (payees: Payee[], note: string, stage?: Stage, token?: Address, hidden?: boolean) => {
@@ -123,6 +171,7 @@ export function useRoom(secret: string) {
       // If someone else's slip reached the mailbox first with the same number, take the next one.
       for (let i = 0; i < 5; i++) {
         const [s] = await Promise.all([readSafe(address), collect()]);
+        ++refreshId.current;
         setSafe(s);
         if (BigInt(order.value) > funds(s, order)) throw new Error(`Not enough test ${unit(order)}. Fund the Safe and try again.`);
         const payment = { safe: address, ...order, nonce: nextNonce(s, latest.current.slips) };
@@ -140,18 +189,30 @@ export function useRoom(secret: string) {
       if (slip.hash !== paymentHash(slip.payment) || slip.payment.safe !== address) {
         throw new Error('The Safe transaction no longer matches this slip. Refuse it.');
       }
+      const [state] = await Promise.all([readSafe(address), collect()]);
+      const current = latest.current.slips.find(s => s.hash === slip.hash);
+      ++refreshId.current;
+      setSafe(state);
+      if (!current || todo(current, state, latest.current.slips, account.address) !== 'sign') {
+        throw new Error('This request is no longer awaiting your signature. Review the updated room.');
+      }
       await post({ kind: 'sign', hash: slip.hash, sig: await signPayment(account, slip.payment) }, stage);
     },
     refuse: (slip: Slip, stage?: Stage) => post({ kind: 'refuse', hash: slip.hash }, stage),
     pay: async (slip: Slip, stage?: Stage): Promise<Hex> => {
-      const s = await readSafe(slip.payment.safe);
-      const { state, valid } = slipStatus(slip, s, latest.current.slips);
+      if (pending) throw new Error('Sync the confirmed transaction first.');
+      if (slip.payment.safe !== address || slip.hash !== paymentHash(slip.payment)) throw new Error('Payment does not match this Safe.');
+      const [s] = await Promise.all([readSafe(address), collect()]);
+      const current = latest.current.slips.find(item => item.hash === slip.hash);
+      if (!current || !s.owners.some(owner => isAddressEqual(owner, account.address))) throw new Error('Only a current Safe owner can send this payment.');
+      const { state, valid } = slipStatus(current, s, latest.current.slips);
       if (state === 'closed') throw new Error('This payment number was already used. Refresh the Safe.');
       if (state !== 'ready') throw new Error('This payment is not ready to send.');
       if (funds(s, slip.payment) < BigInt(slip.payment.value)) throw new Error(`The Safe does not hold enough test ${unit(slip.payment)}.`);
       stage?.('Sending through Nym · Waiting for BNB Chain…');
       const r = await send(account, executeCall(slip.payment, valid.slice(0, s.threshold)));
-      await post({ kind: 'sent', hash: slip.hash, tx: r.transactionHash }, stage);
+      if (!executed(r, address, slip.hash)) throw new Error(`Safe execution not confirmed. Check ${r.transactionHash} before trying again.`);
+      await publish({ kind: 'sent', hash: slip.hash, tx: r.transactionHash }, stage);
       await refresh();
       return r.transactionHash;
     },
