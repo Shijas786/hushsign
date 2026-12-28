@@ -123,20 +123,14 @@ export function Home() {
         </div>
         <div className="row shortcuts">
           {unlocked() ? <a href="#/dashboard">Dashboard</a> : walletState() !== 'new' && <a href="#/dashboard">Unlock my wallet</a>}
+          <a href="#receipt">Verify a payroll</a>
           <button id="try" disabled={opening} onClick={() => open(true)}>Try a public payment</button>
           <button id="restore-wallet" onClick={() => setRestoring(true)}>Restore a wallet</button>
         </div>
         {problem && <Problem message={problem} />}
         {restoring && <Modal title="Wallet backup" close={() => setRestoring(false)}><Backup restore /></Modal>}
       </div>
-      <div className="proof-link">
-        <Letter />
-        <a className="receipt-tab" href="#receipt">
-          <Fingerprint aria-hidden="true"/>
-          <span>Verify a real payroll<small>2 USDT deposits · No wallet needed</small></span>
-          <ArrowRight aria-hidden="true"/>
-        </a>
-      </div>
+      <Letter />
     </section>
     {!!rooms.length && <section id="rooms" className="band">
       <h2>My rooms</h2>
