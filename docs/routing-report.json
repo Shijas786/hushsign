@@ -4,20 +4,21 @@
   "tx": "0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864",
   "benchmarkSafe": "0x3C1B23D119F43F0199f78C4c99291768DDD0eC1A",
   "verification": [
-    "Payment and receipt: 6.65 s",
-    "Safe contract: 1.14 s",
-    "Owners and threshold: 1.05 s"
+    "Payment and receipt: 4.75 s",
+    "Safe contract: 1.12 s",
+    "Owners and threshold: 1.01 s"
   ],
   "hosts": {
     "hushsign.vercel.app": 12,
     "validator.nymtech.net": 5,
-    "exits-nl-13.aurorasky.org:9001": 2
+    "gateway26.petroff-staking.space:9001": 2
   },
   "echo": "https://hushsign.vercel.app/api/ip",
   "you": "140.232.64.x",
   "chain": "152.55.181.x",
   "different": true,
   "bypass": "Browser blocked the direct request to bsc-testnet-rpc.publicnode.com.",
+  "unlistedGatewayBlocked": "nym-gateway-01.swisscryptonodes.ch:9001",
   "outage": {
     "directoryRequestsBlocked": 2,
     "otherExternalHosts": [],
@@ -28,177 +29,177 @@
     {
       "flow": "Read a Safe",
       "route": "nym",
-      "ms": 1225
+      "ms": 1160
     },
     {
       "flow": "Read a Safe",
       "route": "direct",
-      "ms": 243
+      "ms": 224
     },
     {
       "flow": "Look up a payment",
       "route": "nym",
-      "ms": 1369
+      "ms": 1363
     },
     {
       "flow": "Look up a payment",
       "route": "direct",
-      "ms": 197
+      "ms": 188
     },
     {
       "flow": "Identify a Safe",
-      "route": "nym",
-      "ms": 922
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "direct",
-      "ms": 115
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "nym",
-      "ms": 1066
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "direct",
-      "ms": 104
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "nym",
-      "ms": 766
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "direct",
-      "ms": 109
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "nym",
-      "ms": 1374
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "direct",
-      "ms": 157
-    },
-    {
-      "flow": "Leave a sealed message",
-      "route": "nym",
-      "ms": 944
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 103
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "nym",
-      "ms": 941
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 204
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 1517
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "direct",
-      "ms": 111
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "nym",
-      "ms": 1100
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "direct",
-      "ms": 103
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "nym",
-      "ms": 1183
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "direct",
-      "ms": 114
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "nym",
-      "ms": 850
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "direct",
-      "ms": 177
-    },
-    {
-      "flow": "Prepare a transaction",
       "route": "nym",
       "ms": 1019
     },
     {
-      "flow": "Leave a sealed message",
-      "route": "nym",
-      "ms": 1308
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "nym",
-      "ms": 1797
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 116
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 1302
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 204
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "nym",
-      "ms": 1173
-    },
-    {
       "flow": "Identify a Safe",
       "route": "direct",
-      "ms": 107
+      "ms": 106
     },
     {
       "flow": "Check USDT balance",
       "route": "nym",
-      "ms": 836
+      "ms": 1238
     },
     {
       "flow": "Check USDT balance",
       "route": "direct",
-      "ms": 110
+      "ms": 117
     },
     {
       "flow": "Read the gas price",
       "route": "nym",
-      "ms": 1060
+      "ms": 1026
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "direct",
+      "ms": 102
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 990
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 118
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1218
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 110
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1021
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 195
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1761
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 102
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "nym",
+      "ms": 1623
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "direct",
+      "ms": 119
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "nym",
+      "ms": 908
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "direct",
+      "ms": 108
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "nym",
+      "ms": 1249
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 112
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 970
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1229
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1270
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 110
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1718
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 195
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "nym",
+      "ms": 1193
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 126
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "nym",
+      "ms": 1046
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "direct",
+      "ms": 109
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "nym",
+      "ms": 1178
     },
     {
       "flow": "Read the gas price",
@@ -208,177 +209,177 @@
     {
       "flow": "Prepare a transaction",
       "route": "nym",
-      "ms": 1373
+      "ms": 1210
     },
     {
       "flow": "Prepare a transaction",
-      "route": "direct",
-      "ms": 150
-    },
-    {
-      "flow": "Leave a sealed message",
-      "route": "nym",
-      "ms": 966
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 127
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "nym",
-      "ms": 1139
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 189
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 2756
-    },
-    {
-      "flow": "Identify a Safe",
       "route": "direct",
       "ms": 111
     },
     {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 877
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 107
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1188
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 200
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 3170
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 102
+    },
+    {
       "flow": "Identify a Safe",
       "route": "nym",
-      "ms": 934
+      "ms": 830
     },
     {
       "flow": "Check USDT balance",
       "route": "direct",
-      "ms": 112
+      "ms": 111
     },
     {
       "flow": "Check USDT balance",
       "route": "nym",
-      "ms": 1165
+      "ms": 1038
     },
     {
       "flow": "Read the gas price",
       "route": "direct",
-      "ms": 105
+      "ms": 106
     },
     {
       "flow": "Read the gas price",
       "route": "nym",
-      "ms": 1091
+      "ms": 1191
     },
     {
       "flow": "Prepare a transaction",
       "route": "direct",
-      "ms": 118
+      "ms": 182
     },
     {
       "flow": "Prepare a transaction",
       "route": "nym",
-      "ms": 1223
+      "ms": 3034
     },
     {
       "flow": "Leave a sealed message",
       "route": "nym",
-      "ms": 2366
+      "ms": 1384
     },
     {
       "flow": "Read a Safe",
       "route": "nym",
-      "ms": 972
+      "ms": 1289
     },
     {
       "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 121
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 1516
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 205
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "nym",
-      "ms": 885
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "direct",
-      "ms": 113
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "nym",
-      "ms": 1035
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "direct",
-      "ms": 109
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "nym",
-      "ms": 1247
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "direct",
-      "ms": 120
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "nym",
-      "ms": 1201
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "direct",
-      "ms": 115
-    },
-    {
-      "flow": "Leave a sealed message",
-      "route": "nym",
-      "ms": 1054
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 120
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "nym",
-      "ms": 1093
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 206
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 1273
-    },
-    {
-      "flow": "Identify a Safe",
       "route": "direct",
       "ms": 105
     },
     {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1830
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 192
+    },
+    {
       "flow": "Identify a Safe",
       "route": "nym",
-      "ms": 720
+      "ms": 960
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 117
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "nym",
+      "ms": 1077
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "direct",
+      "ms": 101
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "nym",
+      "ms": 1070
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "direct",
+      "ms": 110
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1016
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 106
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 777
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 107
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1135
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 194
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1744
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 110
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "nym",
+      "ms": 1304
     },
     {
       "flow": "Check USDT balance",
@@ -388,7 +389,7 @@
     {
       "flow": "Check USDT balance",
       "route": "nym",
-      "ms": 1151
+      "ms": 799
     },
     {
       "flow": "Read the gas price",
@@ -398,197 +399,197 @@
     {
       "flow": "Read the gas price",
       "route": "nym",
-      "ms": 894
+      "ms": 1032
     },
     {
       "flow": "Prepare a transaction",
-      "route": "direct",
-      "ms": 110
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "nym",
-      "ms": 921
-    },
-    {
-      "flow": "Leave a sealed message",
-      "route": "nym",
-      "ms": 901
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "nym",
-      "ms": 951
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 138
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 1815
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 219
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "nym",
-      "ms": 1042
-    },
-    {
-      "flow": "Identify a Safe",
       "route": "direct",
       "ms": 108
     },
     {
-      "flow": "Check USDT balance",
-      "route": "nym",
-      "ms": 1106
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "direct",
-      "ms": 108
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "nym",
-      "ms": 1152
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "direct",
-      "ms": 104
-    },
-    {
       "flow": "Prepare a transaction",
       "route": "nym",
-      "ms": 971
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "direct",
-      "ms": 105
+      "ms": 1114
     },
     {
       "flow": "Leave a sealed message",
       "route": "nym",
-      "ms": 2538
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 111
+      "ms": 1275
     },
     {
       "flow": "Read a Safe",
       "route": "nym",
-      "ms": 1447
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 215
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 1329
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "direct",
-      "ms": 108
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "nym",
-      "ms": 1307
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "direct",
-      "ms": 130
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "nym",
-      "ms": 804
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "direct",
-      "ms": 105
-    },
-    {
-      "flow": "Read the gas price",
-      "route": "nym",
-      "ms": 929
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "direct",
-      "ms": 159
-    },
-    {
-      "flow": "Prepare a transaction",
-      "route": "nym",
-      "ms": 1206
-    },
-    {
-      "flow": "Leave a sealed message",
-      "route": "nym",
-      "ms": 1021
+      "ms": 1177
     },
     {
       "flow": "Read a Safe",
-      "route": "nym",
-      "ms": 1044
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 110
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 1557
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 197
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "nym",
-      "ms": 1049
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "direct",
-      "ms": 111
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "nym",
-      "ms": 1064
-    },
-    {
-      "flow": "Check USDT balance",
       "route": "direct",
       "ms": 114
     },
     {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1319
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 190
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "nym",
+      "ms": 943
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 107
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "nym",
+      "ms": 957
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "direct",
+      "ms": 118
+    },
+    {
       "flow": "Read the gas price",
       "route": "nym",
-      "ms": 1166
+      "ms": 873
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "direct",
+      "ms": 103
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 932
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 113
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1441
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 106
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1027
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 195
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1771
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 113
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "nym",
+      "ms": 1280
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "direct",
+      "ms": 112
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "nym",
+      "ms": 841
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "direct",
+      "ms": 109
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "nym",
+      "ms": 1163
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "direct",
+      "ms": 108
+    },
+    {
+      "flow": "Prepare a transaction",
+      "route": "nym",
+      "ms": 1147
+    },
+    {
+      "flow": "Leave a sealed message",
+      "route": "nym",
+      "ms": 1133
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1286
+    },
+    {
+      "flow": "Read a Safe",
+      "route": "direct",
+      "ms": 106
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 2890
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 222
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "nym",
+      "ms": 851
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 105
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "nym",
+      "ms": 1306
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "direct",
+      "ms": 108
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "nym",
+      "ms": 1636
     },
     {
       "flow": "Read the gas price",
@@ -598,82 +599,82 @@
     {
       "flow": "Prepare a transaction",
       "route": "nym",
-      "ms": 1359
+      "ms": 1148
     },
     {
       "flow": "Prepare a transaction",
       "route": "direct",
-      "ms": 168
+      "ms": 117
     },
     {
       "flow": "Leave a sealed message",
       "route": "nym",
-      "ms": 982
+      "ms": 1241
     },
     {
       "flow": "Read a Safe",
-      "route": "direct",
-      "ms": 109
-    },
-    {
-      "flow": "Read a Safe",
-      "route": "nym",
-      "ms": 1199
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "direct",
-      "ms": 198
-    },
-    {
-      "flow": "Look up a payment",
-      "route": "nym",
-      "ms": 1464
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "direct",
-      "ms": 112
-    },
-    {
-      "flow": "Identify a Safe",
-      "route": "nym",
-      "ms": 1144
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "direct",
-      "ms": 111
-    },
-    {
-      "flow": "Check USDT balance",
-      "route": "nym",
-      "ms": 1102
-    },
-    {
-      "flow": "Read the gas price",
       "route": "direct",
       "ms": 105
     },
     {
+      "flow": "Read a Safe",
+      "route": "nym",
+      "ms": 1017
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "direct",
+      "ms": 202
+    },
+    {
+      "flow": "Look up a payment",
+      "route": "nym",
+      "ms": 1372
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "direct",
+      "ms": 104
+    },
+    {
+      "flow": "Identify a Safe",
+      "route": "nym",
+      "ms": 1058
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "direct",
+      "ms": 104
+    },
+    {
+      "flow": "Check USDT balance",
+      "route": "nym",
+      "ms": 1247
+    },
+    {
+      "flow": "Read the gas price",
+      "route": "direct",
+      "ms": 103
+    },
+    {
       "flow": "Read the gas price",
       "route": "nym",
-      "ms": 997
+      "ms": 925
     },
     {
       "flow": "Prepare a transaction",
       "route": "direct",
-      "ms": 171
+      "ms": 107
     },
     {
       "flow": "Prepare a transaction",
       "route": "nym",
-      "ms": 939
+      "ms": 989
     },
     {
       "flow": "Leave a sealed message",
       "route": "nym",
-      "ms": 1089
+      "ms": 1071
     }
   ]
 }
