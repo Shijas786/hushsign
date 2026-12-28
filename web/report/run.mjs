@@ -12,6 +12,41 @@ const ROUNDS = 10;
 const browser = process.env.CHROME_CDP ? await chromium.connectOverCDP(process.env.CHROME_CDP)
   : await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
 
+// Shut off only the Nym directory. A direct fallback would still have network access.
+async function checkOutage() {
+  const tab = await browser.newPage({ serviceWorkers: 'block' });
+  try {
+    let blocked = 0;
+    const others = new Set();
+    const observe = url => {
+      const { host } = new URL(url);
+      if (host && host !== new URL(SITE).host && host !== 'validator.nymtech.net') others.add(host);
+    };
+    tab.context().on('request', request => observe(request.url()));
+    tab.on('websocket', socket => observe(socket.url()));
+    await tab.context().route('https://validator.nymtech.net/**', route => {
+      blocked++;
+      return route.abort();
+    });
+    await tab.addInitScript(() => {
+      window.blockedConnections = 0;
+      document.addEventListener('securitypolicyviolation', event => {
+        if (event.effectiveDirective === 'connect-src') window.blockedConnections++;
+      });
+    });
+    await tab.goto(`${SITE}/#/verify/${TX}`);
+    await tab.click('#check');
+    await tab.waitForSelector('.nym.failed', { timeout: 135_000 });
+    await tab.waitForSelector('.action [role=alert]', { timeout: 135_000 });
+    const violations = await tab.evaluate(() => window.blockedConnections);
+    const receipts = await tab.locator('#proof').count();
+    if (!blocked || others.size || violations || receipts) throw new Error('Cannot confirm fail-closed verification.');
+    return { directoryRequestsBlocked: blocked, otherExternalHosts: [...others], violations, receipts };
+  } finally {
+    await tab.close();
+  }
+}
+
 // 1. The live site: every host it contacts, both IP addresses and the bypass test.
 const live = await browser.newPage();
 const hosts = {};
@@ -52,9 +87,12 @@ await server.listen();
 const page = await browser.newPage();
 await page.goto(`${server.resolvedUrls.local[0]}report/`);
 await page.waitForFunction(() => 'measure' in window);
-let samples;
+let samples, outage;
 try {
-  samples = await page.evaluate(([safe, tx, n]) => window.measure(safe, tx, n), [SAFE, TX, ROUNDS]);
+  [samples, outage] = await Promise.all([
+    page.evaluate(([safe, tx, n]) => window.measure(safe, tx, n), [SAFE, TX, ROUNDS]),
+    checkOutage(),
+  ]);
 } finally {
   await page.close();
   await browser.close();
@@ -76,7 +114,7 @@ const purpose = (h) => h === new URL(SITE).host ? 'Loads the page, and tells you
 if (!sockets.size || Object.keys(normal).some(h => purpose(h) === 'Unclassified')) throw new Error('Review the observed hosts.');
 
 const echo = `${SITE}/api/ip`;
-const evidence = { date, site: SITE, tx: TX, verification, hosts: normal, echo, you: hide(you), chain: hide(chain), different, bypass, samples };
+const evidence = { date, site: SITE, tx: TX, benchmarkSafe: SAFE, verification, hosts: normal, echo, you: hide(you), chain: hide(chain), different, bypass, outage, samples };
 writeFileSync('../docs/routing-report.json', `${JSON.stringify(evidence, null, 2)}\n`);
 const report = '../docs/ROUTING-REPORT.md';
 const privateRun = readFileSync(report, 'utf8').split('## 5. Private payroll over Nym')[1];
@@ -87,7 +125,7 @@ Written by \`npm run report\` on ${date}. Raw data: [routing-report.json](routin
 
 ## 1. Every connection the browser opened
 
-One visit to [verify a USDT payroll](${SITE}/#/verify/${TX}) and compare IPs. Two signatures, two deposits. Receipt check: ${verification.join('; ')}. These are the verification reads, not a record of how the original payroll was sent.
+One visit to [verify a USDT payroll](${SITE}/#/verify/${TX}) and compare IPs. Two signatures, two deposits. Receipt check: ${verification.join('; ')}. The original payment used a direct integration test. These timings measure verification through Nym. For payments and withdrawals sent through Nym, see section 5.
 
 | Host | Requests | Why |
 |---|---|---|
@@ -117,7 +155,9 @@ The [same endpoint](${echo}) saw **${different ? 'different addresses' : 'the sa
 
 ## 3. Trying to skip Nym
 
-The page tried to call a BNB Chain node directly. Result: **${bypass}** The site's Content Security Policy allows only the page itself, Nym's directory and WebSocket gateways.
+The page tried to call a BNB Chain node directly. Result: **${bypass}** The site's [connection policy](../web/vercel.json) allows the site, local blob and data URLs, Nym's directory and secure WebSockets. It does not restrict WebSockets to Nym gateways.
+
+**Failed connection:** In a separate browser context we blocked only the Nym directory (${outage.directoryRequestsBlocked} intercepted requests) and checked the same payroll. The app showed Nym offline and an error instead of a receipt. No other external host or blocked \`connect-src\` attempt appeared. This checks startup failure, not every possible interruption. The [transport tests](../web/test/net.test.ts) also exercise dropped replies and retries.
 
 ## 4. Speed with and without Nym
 
@@ -127,7 +167,7 @@ ${ROUNDS} rounds after Nym connection, alternating which route runs first. The [
 |---|---|---|---|---|
 ${flows.map((f) => `| ${f} | ${stats(f, 'nym').join(' | ')} | ${stats(f, 'direct').join(' | ')} |`).join('\n')}
 
-A sealed-message write uses a random 400-byte payload in a fresh room. The mailbox has no direct route to compare.
+The benchmark uses a separate Safe for balance and contract queries. Message writes use random 400-byte payloads in one fresh room. The mailbox has no direct route to compare.
 
 ## 5. Private payroll over Nym${privateRun}`);
 console.log(log.length, 'log lines.', bypass);
