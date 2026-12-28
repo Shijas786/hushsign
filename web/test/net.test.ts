@@ -39,7 +39,7 @@ vi.mock('@nymproject/sdk-full-fat', () => ({
   },
 }));
 
-const direct = vi.fn();
+const direct = vi.fn(async (_url: string) => ({}));
 const sent = () => nym.sent as Message[];
 const service = (f: Answer) => { nym.answer = f; };
 const load = async () => ({ net: await import('../src/core/net'), chain: await import('../src/core/chain') });
@@ -54,7 +54,8 @@ beforeEach(() => {
   Object.assign(nym, { up: true, down: [], dialled: [], starts: 0, stops: 0, sent: [], answer: () => undefined });
 });
 afterEach(() => {
-  expect(direct).not.toHaveBeenCalled();
+  // Nym's directory is the only host the app may reach directly.
+  expect(direct.mock.calls.filter(([url]) => url !== 'https://validator.nymtech.net/api/')).toEqual([]);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -76,7 +77,7 @@ test('without Nym nothing is sent, and the page says it is offline', async () =>
   nym.up = false;
   const { net } = await load();
   const { error } = await settle(net.askChain('Read', [{ method: 'eth_call', params: [] }]));
-  expect(error?.message).toBe('no gateway');
+  expect(error?.message).toBe('Nym did not connect.');
   expect(sent()).toEqual([]);
   expect(net.netState().link).toBe('failed');
 });
@@ -95,6 +96,15 @@ test('the browser may contact only the listed Nym gateways', () => {
   const csp = vercel.headers[0].headers.find((h) => h.key === 'Content-Security-Policy')!.value;
   const connect = csp.split(';').find((d) => d.trim().startsWith('connect-src'))!.trim().split(' ').slice(1);
   expect(connect).toEqual(["'self'", 'blob:', 'data:', 'https://validator.nymtech.net', ...GATEWAYS.map((g) => `wss://${g.host}:9001`)]);
+});
+
+test('if Nym’s directory is down, the app says so without trying every gateway', async () => {
+  nym.up = false;
+  direct.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  const { net } = await load();
+  expect((await settle(net.mailGet('room', 0))).error).toBeTruthy();
+  expect(nym.dialled).toHaveLength(1);
+  expect(net.netState().link).toBe('failed');
 });
 
 test('one working gateway is enough', async () => {
