@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
+import { GATEWAYS } from '../src/core/gateways.ts';
 
 const SITE = 'https://hushsign.vercel.app';
 const SAFE = '0x3C1B23D119F43F0199f78C4c99291768DDD0eC1A';
@@ -78,6 +79,13 @@ const normal = { ...hosts };
 await live.click('#bypass');
 const bypass = (await live.locator('#bypass-result').innerText()).trim();
 if (!bypass.startsWith('Browser blocked')) throw new Error(bypass);
+const unlisted = 'nym-gateway-01.swisscryptonodes.ch:9001';
+const gatewayBlocked = await live.evaluate((host) => new Promise((done) => {
+  document.addEventListener('securitypolicyviolation', (e) => { if (e.blockedURI.includes(host)) done(true); });
+  setTimeout(() => done(false), 3000);
+  try { new WebSocket(`wss://${host}`); } catch { /* the policy may also throw */ }
+}), unlisted);
+if (!gatewayBlocked) throw new Error('The browser allowed an unlisted gateway.');
 const log = await live.locator('#report li').allInnerTexts();
 await live.close();
 
@@ -111,10 +119,11 @@ const hide = (ip) => isIP(ip) === 4 ? ip.replace(/\d+$/, 'x') : 'IPv6 (redacted)
 const purpose = (h) => h === new URL(SITE).host ? 'Loads the page, and tells you your own IP when you ask'
   : h === 'validator.nymtech.net' ? 'Nym’s public directory of gateways'
   : sockets.has(h) ? 'WebSocket used during Nym verification' : 'Unclassified';
-if (!sockets.size || Object.keys(normal).some(h => purpose(h) === 'Unclassified')) throw new Error('Review the observed hosts.');
+const listed = new Set(GATEWAYS.map((g) => `${g.host}:9001`));
+if (!sockets.size || [...sockets].some((h) => !listed.has(h)) || Object.keys(normal).some(h => purpose(h) === 'Unclassified')) throw new Error('Review the observed hosts.');
 
 const echo = `${SITE}/api/ip`;
-const evidence = { date, site: SITE, tx: TX, benchmarkSafe: SAFE, verification, hosts: normal, echo, you: hide(you), chain: hide(chain), different, bypass, outage, samples };
+const evidence = { date, site: SITE, tx: TX, benchmarkSafe: SAFE, verification, hosts: normal, echo, you: hide(you), chain: hide(chain), different, bypass, unlistedGatewayBlocked: unlisted, outage, samples };
 writeFileSync('../docs/routing-report.json', `${JSON.stringify(evidence, null, 2)}\n`);
 const report = '../docs/ROUTING-REPORT.md';
 const privateRun = readFileSync(report, 'utf8').split('## 5. Private payroll over Nym')[1];
@@ -142,7 +151,7 @@ These hosts see your IP. The table counts requests and WebSocket openings observ
 | Directory and gateway connection | Direct to Nym | Required to join the mixnet. Gateway sockets carry encrypted traffic. |
 | IP comparison and bypass test | Explicit checks only | One direct IP lookup and one via Nym. The empty direct RPC probe should be blocked. |
 | Explorer, faucet and source links | Direct on navigation | External websites, not background requests. |
-| Service to BSC nodes, MegaFuel and IP echo | Direct from service | These see service egress. The service can link queries by Nym return address. |
+| Service to BSC nodes, MegaFuel and IP echo | Direct from service | These see service egress. The service can link one visit's queries by Nym return address. Each withdrawal is sent from a new address. |
 
 ## 2. Comparing browser and service egress
 
@@ -155,7 +164,7 @@ The [same endpoint](${echo}) saw **${different ? 'different addresses' : 'the sa
 
 ## 3. Trying to skip Nym
 
-The page tried to call a BNB Chain node directly. Result: **${bypass}** The site's [connection policy](../web/vercel.json) allows the site, local blob and data URLs, Nym's directory and secure WebSockets. It does not restrict WebSockets to Nym gateways.
+The page tried to call a BNB Chain node directly. Result: **${bypass}** The site's [connection policy](../web/vercel.json) allows the site, local blob and data URLs, Nym's directory and ${GATEWAYS.length} [listed gateways](../web/src/core/gateways.ts), each with a different operator. The browser also blocked a WebSocket to \`${unlisted}\`, a Nym gateway that is not on the list. If a gateway does not answer, the app tries the next one.
 
 **Failed connection:** In a separate browser context we blocked only the Nym directory (${outage.directoryRequestsBlocked} intercepted requests) and checked the same payroll. The app showed Nym offline and an error instead of a receipt. No other external host or blocked \`connect-src\` attempt appeared. This checks startup failure, not every possible interruption. The [transport tests](../web/test/net.test.ts) also exercise dropped replies and retries.
 

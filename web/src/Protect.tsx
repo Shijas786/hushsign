@@ -51,7 +51,7 @@ export function Protect() {
         <p><b>We run the pool’s services.</b> We can refuse approval or a withdrawal. A relayed withdrawal costs 0.1% plus estimated gas. Emergency exit skips approval and the relayer but shows your address and costs test BNB. This site still needs our index and Nym.</p>
         <p><b>The room knows who is paid.</b> Everyone in the room sees the names and addresses on a private slip.</p>
         <p><b>The room link is a key.</b> Anyone who has it can read the room. They can’t approve payments unless they own the Safe.</p>
-        <p><b>The service sees timing.</b> It stores sealed messages, with their times and sizes, and passes on blockchain requests.</p>
+        <p><b>The service sees timing.</b> It stores sealed messages, with their times and sizes, and passes on blockchain requests. Requests from one visit share a Nym address. Each private withdrawal is sent from a new one, but close timing can still suggest a link.</p>
         <p><b>Other sites see your IP.</b> Links to BscScan, the faucet and Telegram open directly, not through Nym.</p>
         <p><b>If Nym drops, sending stops.</b> Nothing goes direct instead.</p>
         <a href="#/routing">Test it in the routing report <ArrowUpRight size={17} /></a>

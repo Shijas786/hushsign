@@ -1,34 +1,40 @@
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { encodeAbiParameters, encodeFunctionData, numberToHex, parseAbi, zeroAddress, type Address, type Hex } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, numberToHex, parseAbi, zeroAddress, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { BN254_SCALAR_MODULUS, EvmContextHashService, PoseidonHashService } from '@0xbow/privacy-pools-v2-sdk';
-import { NATIVE, RELAY, relayFee, relayGasPrice, tooSmall } from '../src/core/pool';
+import { NATIVE, POOL, RELAY, relayFee, relayGasPrice, tooSmall } from '../src/core/pool';
 import { coversGas, payoutAbi, relayAbi } from '../cosigner/fees';
 import { BATCH, executeCall, paymentHash, readDeposit, safeAbi, USDT, type Payment } from '../src/core/safe';
 import { pack, signPayment, unpack } from '../src/core/room';
 import { readPayment } from '../src/core/verify';
 import { decodeFunctionData } from 'viem';
 
-const net = vi.hoisted(() => ({ down: false, answer: '0x' + '0'.repeat(64), relay: '' }));
+const net = vi.hoisted(() => ({ down: false, answer: '0x' + '0'.repeat(64), relay: '', asked: 0, pool: undefined as object[] | undefined }));
 vi.mock('../src/core/net', () => ({
   askChain: async (_: string, calls: unknown[]) => {
     if (net.down) throw new Error('Nym did not connect. Nothing was sent.');
+    net.asked++;
     return calls.map(() => ({ result: net.answer }));
   },
-  poolGet: async () => { throw new Error('Private payouts are offline.'); },
+  poolGet: async () => {
+    if (!net.pool) throw new Error('Private payouts are offline.');
+    return { items: net.pool };
+  },
+  newLine: () => ({ open: async () => {}, ask: async () => ({}), close: () => {} }),
   poolRelay: async () => {
     if (!net.relay) throw new Error('Private payouts are offline.');
     return { state: net.relay, tx: word(42) };
   },
   siteFile: async () => new Uint8Array([1]),
 }));
-const { approvedLeaves, isSetUp, makeNotes, notesMatch, received, submitWithdrawal } = await import('../src/core/private');
+const { approvedLeaves, isSetUp, makeNotes, notesMatch, poolClient, received, submitWithdrawal } = await import('../src/core/private');
 
 const abi = parseAbi([
   'struct Proof { uint256[2] pA; uint256[2][2] pB; uint256[2] pC; uint256[4] pubSignals; }',
   'struct NoteData { bytes32 hint; bytes data; }',
   'function deposit(Proof proof, NoteData noteData, bytes aspCiphertext) payable',
 ]);
+const via = async () => ({}) as never;
 const person = () => privateKeyToAccount(generatePrivateKey());
 const [a, b] = [person(), person()];
 const word = (n: number) => numberToHex(n, { size: 32 });
@@ -175,23 +181,41 @@ test('only a current fee in the right asset, paid to the submitting relayer, can
 test('reports a missing relay, stale fee, refused proof or reverted withdrawal without a success receipt', async () => {
   for (const [state, reason] of [['', 'offline'], ['fee', 'fee changed'], ['refused', 'pool refused'], ['failed', 'Chain rejected'], ['busy', 'limit']]) {
     net.relay = state;
-    await expect(submitWithdrawal('0xab')).rejects.toThrow(reason);
+    await expect(submitWithdrawal('0xab', via)).rejects.toThrow(reason);
   }
 });
 
 test('a relay success message cannot override a reverted, substituted or misdirected transaction', async () => {
-  const { client } = await import('../src/core/chain');
+  const chain = await import('../src/core/chain');
   net.relay = 'done';
-  const tx = vi.spyOn(client, 'getTransaction');
-  const receipt = vi.spyOn(client, 'getTransactionReceipt');
+  const [tx, receipt] = [vi.fn(), vi.fn()];
+  const line = vi.spyOn(chain, 'clientVia').mockReturnValue({ getTransaction: tx, getTransactionReceipt: receipt } as never);
   try {
     for (const [to, input, status] of [[RELAY, '0xab', 'reverted'], [a.address, '0xab', 'success'], [RELAY, '0xcd', 'success']] as const) {
       tx.mockResolvedValueOnce({ to, input } as never);
       receipt.mockResolvedValueOnce({ status } as never);
-      await expect(submitWithdrawal('0xab')).rejects.toThrow('receipt does not match');
+      await expect(submitWithdrawal('0xab', via)).rejects.toThrow('receipt does not match');
     }
   } finally {
-    tx.mockRestore();
-    receipt.mockRestore();
+    line.mockRestore();
   }
+});
+
+test('looking up a note never tells the service which note it is', async () => {
+  const events = parseAbi([
+    'event Transacted(uint256[] outputCommitments, uint256[] nullifierHashes, address indexed asset, uint256 withdrawnValue, address indexed caller)',
+    'function commitments(uint256) view returns (uint256)', 'function spentNullifiers(uint256) view returns (uint256)',
+  ]);
+  const log = {
+    address: POOL, blockNumber: '0x1', blockTimestamp: '0x64', logIndex: '0x0', transactionHash: word(1),
+    topics: encodeEventTopics({ abi: events, eventName: 'Transacted', args: { asset: a.address, caller: b.address } }),
+    data: encodeAbiParameters([{ type: 'uint256[]' }, { type: 'uint256[]' }, { type: 'uint256' }], [[7n], [8n], 5n]),
+  };
+  net.pool = [{ seq: 1, id: 'log', data: JSON.stringify(log) }];
+  net.answer = word(0);
+  await received(a).catch(() => {});
+  net.asked = 0;
+  const read = (functionName: 'commitments' | 'spentNullifiers', n: bigint) => poolClient.readContract({ address: POOL, abi: events, functionName, args: [n] });
+  expect(await Promise.all([read('commitments', 7n), read('spentNullifiers', 8n), read('commitments', 8n), read('spentNullifiers', 7n)])).toEqual([100n, 100n, 0n, 0n]);
+  expect(net.asked).toBe(0);
 });

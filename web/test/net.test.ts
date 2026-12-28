@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { keccak256, parseTransaction } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { GATEWAYS } from '../src/core/gateways';
+import vercel from '../vercel.json';
 
 type Message = { op: string; req: string; from: string; calls: { method: string; params: unknown[] }[] };
 type Answer = (m: Message) => object | undefined;
 
 /** Stands in for the Nym client. `answer` plays our service, and returning nothing loses the message. */
 const nym = vi.hoisted(() => ({
-  up: true, starts: 0, stops: 0, sent: [] as unknown[], answer: (() => undefined) as (m: never) => object | undefined,
+  up: true, down: [] as string[], dialled: [] as string[], starts: 0, stops: 0, sent: [] as unknown[], answer: (() => undefined) as (m: never) => object | undefined,
 }));
 vi.mock('@nymproject/sdk-full-fat', () => ({
   createNymMixnetClient: async () => {
@@ -20,8 +22,9 @@ vi.mock('@nymproject/sdk-full-fat', () => ({
         subscribeToTextMessageReceivedEvent: (f: typeof received) => { received = f; },
       },
       client: {
-        start: async () => {
-          if (!nym.up) throw new Error('no gateway');
+        start: async ({ preferredGateway }: { preferredGateway: string }) => {
+          nym.dialled.push(preferredGateway);
+          if (!nym.up || nym.down.includes(preferredGateway)) throw new Error('no gateway');
           connected({ args: { address } });
         },
         stop: async () => { nym.stops++; },
@@ -48,7 +51,7 @@ beforeEach(() => {
   vi.stubGlobal('Worker', class { terminate() {} });
   for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket']) vi.stubGlobal(name, direct);
   direct.mockClear();
-  Object.assign(nym, { up: true, starts: 0, stops: 0, sent: [], answer: () => undefined });
+  Object.assign(nym, { up: true, down: [], dialled: [], starts: 0, stops: 0, sent: [], answer: () => undefined });
 });
 afterEach(() => {
   expect(direct).not.toHaveBeenCalled();
@@ -85,6 +88,39 @@ test('the app connects again once Nym is back', async () => {
   nym.up = true;
   service(() => ({ items: [] }));
   expect((await settle(net.mailGet('room', 0))).value).toMatchObject({ items: [] });
+  expect(net.netState().link).toBe('ready');
+});
+
+test('the browser may contact only the listed Nym gateways', () => {
+  const csp = vercel.headers[0].headers.find((h) => h.key === 'Content-Security-Policy')!.value;
+  const connect = csp.split(';').find((d) => d.trim().startsWith('connect-src'))!.trim().split(' ').slice(1);
+  expect(connect).toEqual(["'self'", 'blob:', 'data:', 'https://validator.nymtech.net', ...GATEWAYS.map((g) => `wss://${g.host}:9001`)]);
+});
+
+test('one working gateway is enough', async () => {
+  const { net } = await load();
+  service(() => ({ items: [] }));
+  nym.up = false;
+  await settle(net.mailGet('room', 0));
+  expect([...nym.dialled].sort()).toEqual(GATEWAYS.map((g) => g.identity).sort());
+  nym.up = true;
+  nym.down = nym.dialled.slice(0, -1);
+  expect((await settle(net.mailGet('room', 0))).error).toBeUndefined();
+  expect(net.netState().link).toBe('ready');
+});
+
+test('a withdrawal uses its own Nym address for sending and for reading the receipt', async () => {
+  const { net, chain } = await load();
+  service((m) => (m.op === 'relay' ? { state: 'done' } : { results: [{ result: '0x1' }], items: [] }));
+  await settle(net.mailGet('room', 0));
+  const own = net.newLine();
+  await settle(net.poolRelay('id', '0xab', own.ask));
+  await settle(chain.clientVia(own.ask).getGasPrice());
+  await settle(net.mailGet('room', 0));
+  expect(sent().map((m) => [m.op, m.from])).toEqual([['get', 'client-1'], ['relay', 'client-2'], ['rpc', 'client-2'], ['get', 'client-1']]);
+  own.close();
+  await settle(net.mailGet('room', 0));
+  expect(nym.stops).toBe(1);
   expect(net.netState().link).toBe('ready');
 });
 

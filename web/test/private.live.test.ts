@@ -14,14 +14,18 @@ const { LIVE_KEY, LIVE_FUEL, LIVE_POLICY = '', DATA_DIR } = process.env;
 const NODE = 'https://bsc-testnet-rpc.publicnode.com';
 const db = LIVE_KEY ? new (process.getBuiltinModule('node:sqlite') as { DatabaseSync: typeof DatabaseSync }).DatabaseSync(`${DATA_DIR}/mailbox.db`) : undefined!;
 
+/** What our service can tie to the visitor, because it did not go through the withdrawal's own Nym identity. */
+const visit: string[] = [];
+const own = async () => ({});
 vi.mock('../src/core/net', () => ({
-  askChain: (_: string, calls: { method: string; params: unknown[] }[]) => Promise.all(calls.map(async (c) => {
+  newLine: () => ({ open: async () => {}, ask: own, close: () => {} }),
+  askChain: (_: string, calls: { method: string; params: unknown[] }[], _signal?: AbortSignal, via?: unknown) => (via === own || visit.push(JSON.stringify(calls)), Promise.all(calls.map(async (c) => {
     const sponsor = c.method.startsWith('pm_');
     const r = await fetch(sponsor ? LIVE_FUEL! : NODE, {
       method: 'POST', headers: { 'content-type': 'application/json', ...(sponsor && { 'X-MegaFuel-Policy-Uuid': LIVE_POLICY }) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...c, method: c.method.replace('pm_send', 'eth_send') }),
     });
     return r.json();
-  })),
+  }))),
   poolGet: async (after: number) => ({ items: db.prepare('SELECT seq, kind id, data FROM pool WHERE seq > ? ORDER BY seq').all(after) }),
   poolRelay: async (id: string, data: string) => {
     db.prepare('INSERT OR IGNORE INTO relays(id, data) VALUES (?, ?)').run(id, data);
@@ -90,7 +94,11 @@ test.runIf(LIVE_KEY)('a Safe pays two people privately on BSC testnet', async ()
   await expect(withdraw(ann, hers, fresh, 1n)).rejects.toThrow('fee changed');
   const fee = await withdrawalFee(hers);
   console.log(token ?? 'BNB', 'fee', fee, 'of', hers.value);
+  visit.length = 0;
   const out = await withdraw(ann, hers, fresh, fee, console.log);
+  const asked = visit.join().toLowerCase();
+  expect(asked).not.toContain(out.slice(2));
+  expect(asked).not.toContain(fresh.slice(2).toLowerCase());
   expect(await balance(fresh) - before).toBe(hers.value - fee);
   const sent = await client.getTransaction({ hash: out });
   if (token) {

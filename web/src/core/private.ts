@@ -4,13 +4,13 @@ import {
   type PoolSessionBuilderConfig,
 } from '@0xbow/privacy-pools-v2-sdk';
 import {
-  bytesToHex, createPublicClient, custom, isAddressEqual, isHash, keccak256, numberToHex, parseAbi, zeroAddress,
+  bytesToHex, createPublicClient, custom, isAddressEqual, isHash, keccak256, numberToHex, parseAbi, parseEventLogs, toFunctionSelector, zeroAddress,
   type Address, type Hex, type RpcLog,
 } from 'viem';
 import { bscTestnet } from 'viem/chains';
 import type { PrivateKeyAccount } from 'viem/accounts';
-import { client, request, send } from './chain';
-import { poolGet, poolRelay, siteFile } from './net';
+import { client, clientVia, request, send } from './chain';
+import { newLine, poolGet, poolRelay, siteFile, type Ask } from './net';
 import { ASP_REGISTRY, ENTRYPOINT, KEYSTORE, NATIVE, POOL, POOL_BLOCK, RELAY, relayFee, relayGasPrice, tooSmall } from './pool';
 import { randomHex } from './seal';
 import { readDeposit, type Note, type Payee, type Payment } from './safe';
@@ -51,13 +51,48 @@ const matches = (l: RpcLog, f: LogFilter) =>
   (!f.address || [f.address].flat().some((a) => isAddressEqual(a, l.address))) &&
   (f.topics ?? []).every((t, i) => !t || [t].flat().some((x) => x.toLowerCase() === l.topics[i]?.toLowerCase()));
 
-/** Event logs come from the records above. Everything else is an ordinary request through Nym. */
-const poolClient = createPublicClient({
+const poolAbi = parseAbi([
+  'event Deposited(uint256 outputCommitment, address indexed asset, uint256 depositedValue, address indexed caller)',
+  'event Transacted(uint256[] outputCommitments, uint256[] nullifierHashes, address indexed asset, uint256 withdrawnValue, address indexed caller)',
+  'event Ragequit(address indexed ragequitter, address indexed asset, uint256 value, uint256 commitment, uint256 nullifierHash, uint256 label)',
+  'function commitments(uint256) view returns (uint256)',
+  'function spentNullifiers(uint256) view returns (uint256)',
+]);
+
+/** When each note was made and spent, read from the records everyone downloads. */
+function noteTimes() {
+  const [made, spent] = [new Map<bigint, Hex>(), new Map<bigint, Hex>()];
+  for (const l of parseEventLogs({ abi: poolAbi, logs: logs.filter((x) => isAddressEqual(x.address, POOL)) })) {
+    const at = (l as unknown as { blockTimestamp?: Hex }).blockTimestamp ?? '0x';
+    if (l.eventName === 'Deposited') made.set(l.args.outputCommitment, at);
+    if (l.eventName === 'Ragequit') spent.set(l.args.nullifierHash, at);
+    if (l.eventName === 'Transacted') {
+      l.args.outputCommitments.forEach((c) => made.set(c, at));
+      l.args.nullifierHashes.forEach((n) => spent.set(n, at));
+    }
+  }
+  return { made, spent };
+}
+
+/** Asking a node about one note would tell our service whose it is, so these calls are answered in the browser. */
+function answerHere(call: { to?: Address; data?: Hex }): Hex | undefined {
+  if (!call.to || !call.data || !isAddressEqual(call.to, POOL)) return;
+  const selector = call.data.slice(0, 10);
+  const { made, spent } = noteTimes();
+  const times = selector === toFunctionSelector(poolAbi[3]) ? made : selector === toFunctionSelector(poolAbi[4]) ? spent : undefined;
+  if (!times) return;
+  const at = times.get(BigInt(`0x${call.data.slice(10)}`)) ?? '0x0';
+  if (at === '0x') throw new Error('The pool’s records are incomplete. Check again in a minute.');
+  return numberToHex(BigInt(at), { size: 32 });
+}
+
+/** Event logs and note lookups come from the records above. Everything else is an ordinary request through Nym. */
+export const poolClient = createPublicClient({
   chain: bscTestnet,
   transport: custom({
     async request({ method, params }: { method: string; params?: unknown[] }) {
       if (method === 'eth_getLogs') return logs.filter((l) => matches(l, params![0] as LogFilter));
-      return request({ method, params });
+      return (method === 'eth_call' ? answerHere(params![0] as object) : undefined) ?? request({ method, params });
     },
   }, { retryCount: 0 }),
 });
@@ -196,7 +231,8 @@ export async function notesMatch(p: Payment): Promise<boolean> {
   });
 }
 
-const poolAbi = parseAbi(['function spentNullifiers(uint256) view returns (uint256)']);
+/** Notes this tab has taken out. The pool's records follow a few seconds later. */
+const taken = new Set<Hex>();
 
 /** Private notes this wallet can take out. */
 export async function received(me: PrivateKeyAccount): Promise<Received[]> {
@@ -204,11 +240,8 @@ export async function received(me: PrivateKeyAccount): Promise<Received[]> {
   const notes = (await (await session(me)).discoverNotes({ fromBlock: numberToHex(POOL_BLOCK) })).filter((n) => BigInt(n.value) > 0n);
   const { privateNullifyingKey } = await keysOf(me);
   const hashes = await hashing;
-  // The contract decides what is spent.
-  const spent = await Promise.all(notes.map((n) => client.readContract({
-    address: POOL, abi: poolAbi, functionName: 'spentNullifiers', args: [BigInt(hashes.hash([privateNullifyingKey as Hex, n.commitment as Hex]))],
-  })));
-  const unspent = notes.filter((_, i) => !spent[i]);
+  const { spent } = noteTimes();
+  const unspent = notes.filter((n) => !taken.has(n.commitment as Hex) && !spent.has(BigInt(hashes.hash([privateNullifyingKey as Hex, n.commitment as Hex]))));
   if (!unspent.length) return [];
   // A missing or stale association set must not disable the public emergency exit.
   const approved = await approvedLeaves().then((list) => new Set(list.map(BigInt)), () => undefined);
@@ -238,24 +271,34 @@ export async function withdraw(me: PrivateKeyAccount, note: Received, to: Addres
   if (isAddressEqual(to, zeroAddress) || isAddressEqual(to, me.address)) throw new Error('Use a new destination address.');
   if (tooSmall(note.value, fee)) throw new Error('The fee would take too much of this payment.');
   stage?.('Reading the private pool through Nym…');
-  const s = await session(me);
-  await s.discoverNotes({ fromBlock: numberToHex(POOL_BLOCK) });
-  stage?.('Proving the money is yours…');
-  const { transactTx } = await s.prepareWithdraw({
-    inputCommitments: [note.commitment], tokenId: note.token ?? NATIVE, amount: numberToHex(note.value - fee), feeAmount: numberToHex(fee), feeRecipient: zeroAddress,
-    recipientAddress: to, processorAddress: RELAY,
-  } as never);
-  const data: Hex = `${RELAY_CALL}${(transactTx as { data: Hex }).data.slice(10)}`;
-  stage?.('Sent through Nym · Waiting for BNB Chain…');
-  return submitWithdrawal(data);
+  const own = newLine();
+  // Connects while the proof is made. A failure here is retried when the withdrawal is sent.
+  own.open().catch(() => {});
+  try {
+    const s = await session(me);
+    await s.discoverNotes({ fromBlock: numberToHex(POOL_BLOCK) });
+    stage?.('Proving the money is yours…');
+    const { transactTx } = await s.prepareWithdraw({
+      inputCommitments: [note.commitment], tokenId: note.token ?? NATIVE, amount: numberToHex(note.value - fee), feeAmount: numberToHex(fee), feeRecipient: zeroAddress,
+      recipientAddress: to, processorAddress: RELAY,
+    } as never);
+    const data: Hex = `${RELAY_CALL}${(transactTx as { data: Hex }).data.slice(10)}`;
+    stage?.('Sending through a separate Nym identity · Waiting for BNB Chain…');
+    const tx = await submitWithdrawal(data, own.ask);
+    taken.add(note.commitment);
+    return tx;
+  } finally {
+    own.close();
+  }
 }
 
-export async function submitWithdrawal(data: Hex): Promise<Hex> {
+export async function submitWithdrawal(data: Hex, via: Ask): Promise<Hex> {
+  const chain = clientVia(via);
   const id = randomHex(16);
   for (let i = 0; i < 40; i++) {
-    const { state, tx } = await poolRelay(id, data);
+    const { state, tx } = await poolRelay(id, data, via);
     if (state === 'done' && tx && isHash(tx)) {
-      const [sent, receipt] = await Promise.all([client.getTransaction({ hash: tx }), client.getTransactionReceipt({ hash: tx })]);
+      const [sent, receipt] = await Promise.all([chain.getTransaction({ hash: tx }), chain.getTransactionReceipt({ hash: tx })]);
       if (receipt.status !== 'success' || !sent.to || !isAddressEqual(sent.to, RELAY) || sent.input !== data) {
         throw new Error('The withdrawal receipt does not match. Check your private pay again.');
       }
@@ -274,5 +317,7 @@ export async function exit(me: PrivateKeyAccount, note: Received, stage?: Stage)
   stage?.('Proving the money is yours…');
   const { ragequitTx } = await s.prepareRageQuit({ commitment: note.commitment });
   stage?.('Sending through Nym · Waiting for BNB Chain…');
-  return (await send(me, { to: POOL, data: ragequitTx.data as Hex }, false)).transactionHash;
+  const { transactionHash } = await send(me, { to: POOL, data: ragequitTx.data as Hex }, false);
+  taken.add(note.commitment);
+  return transactionHash;
 }

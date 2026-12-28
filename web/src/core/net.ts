@@ -1,4 +1,5 @@
 import type { Hex } from 'viem';
+import { GATEWAYS } from './gateways';
 import { randomHex } from './seal';
 
 export type Call = { at: number; what: string; to: string; route: 'nym' | 'direct'; why: string; ms?: number; ok?: boolean; blocked?: boolean };
@@ -86,88 +87,111 @@ async function startNym() {
   return { nym, stop };
 }
 
-let mail: Promise<Mail> | undefined;
-const openMail = () => (mail ??= (async () => {
-  setLink('connecting');
-  try {
-    if (!MAILBOX) throw new Error('No mailbox address is configured.');
-    return await logged(
-      { what: 'Connect to Nym', to: 'Nym gateway', route: 'direct', why: 'The first hop into Nym has to be direct.' },
-      async () => {
-        const { nym, stop } = await startNym();
-        const address = new Promise<string>((r) =>
-          nym.events.subscribeToConnected((e) => { if (e.args.address) r(e.args.address); }));
-        nym.events.subscribeToTextMessageReceivedEvent((e) => {
-          try {
-            const r = JSON.parse(e.args.payload) as Reply;
-            waiting.get(r.req)?.(r);
-          } catch { /* not for us */ }
-        });
-        const start = nym.client.start({ clientId: randomHex(8), nymApiUrl: NYM_API, forceTls: true });
-        const me = await within(start.then(() => address), 30_000, 'Nym did not connect.').catch((e) => { stop(); throw e; });
-        setLink('ready');
-        return {
-          address: me,
-          stop,
-          send: (o: object) => nym.client.send({
-            payload: { message: JSON.stringify(o), mimeType: 'text/plain' }, recipient: MAILBOX,
-          } as never) as Promise<void>,
-        };
-      },
-    );
-  } catch (e) {
-    setLink('failed');
-    mail = undefined;
-    throw e;
-  }
-})());
+/** Each visit tries the gateways in its own order, and every new connection moves to the next one. */
+const order = GATEWAYS.map((g) => ({ g, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ g }) => g);
+let dialled = 0;
 
-/** Drops a connection that stopped answering. The next one uses a new client id, so Nym picks a gateway again. The old one stays a while in case an answer is late. */
-async function retire(old: Mail) {
-  if ((await mail?.catch(() => undefined)) !== old) return;
-  mail = undefined;
-  setLink('failed');
-  setTimeout(old.stop, 20_000);
-}
+export type Ask = (what: string, body: object, signal?: AbortSignal) => Promise<Reply>;
 
 /**
- * The only way out of the app: every message and BNB Chain request is a Nym message to our
- * service. Messages can be lost, so a request is resent until the mailbox answers.
+ * One Nym identity. Every message and BNB Chain request is a Nym message to our service.
+ * Messages can be lost, so a request is resent until the mailbox answers.
  * Repeats are harmless, and there is no direct fallback.
  */
-async function ask(what: string, body: object, signal?: AbortSignal): Promise<Reply> {
-  const connect = () => {
-    signal?.throwIfAborted();
-    return openMail();
-  };
-  await connect().catch(connect);
-  signal?.throwIfAborted();
-  return logged({ what, to: 'Hushsign service', route: 'nym', why: '' }, async () => {
-    const req = randomHex(8);
+function line(why: string, setLink: (v: Link) => void) {
+  let mail: Promise<Mail> | undefined;
+  const open = () => (mail ??= (async () => {
+    setLink('connecting');
     try {
-      for (let i = 0; i < 6; i++) {
-        const m = await connect().catch(connect);
-        signal?.throwIfAborted();
-        const got = new Promise<Reply>((r) => waiting.set(req, r));
-        try {
-          await within(m.send({ ...body, req, from: m.address }), 8_000, 'Nym gateway timed out.', signal);
-        } catch {
-          signal?.throwIfAborted();
-          await retire(m);
-          continue;
-        }
-        const r = await within(got, 8_000, 'timeout', signal).catch(() => null);
-        signal?.throwIfAborted();
-        if (r?.error) throw new Error(`Hushsign said: ${r.error}`);
-        if (r) return r;
-        if (i % 2) await retire(m);
-      }
-      throw new Error('Hushsign did not answer through Nym. Nothing was sent another way.');
-    } finally {
-      waiting.delete(req);
+      if (!MAILBOX) throw new Error('No mailbox address is configured.');
+      const gateway = order[dialled++ % order.length];
+      return await logged(
+        { what: 'Connect to Nym', to: gateway.host, route: 'direct', why },
+        async () => {
+          const { nym, stop } = await startNym();
+          const address = new Promise<string>((r) =>
+            nym.events.subscribeToConnected((e) => { if (e.args.address) r(e.args.address); }));
+          nym.events.subscribeToTextMessageReceivedEvent((e) => {
+            try {
+              const r = JSON.parse(e.args.payload) as Reply;
+              waiting.get(r.req)?.(r);
+            } catch { /* not for us */ }
+          });
+          const start = nym.client.start({ clientId: randomHex(8), nymApiUrl: NYM_API, forceTls: true, preferredGateway: gateway.identity });
+          const me = await within(start.then(() => address), 30_000, 'Nym did not connect.').catch((e) => { stop(); throw e; });
+          setLink('ready');
+          return {
+            address: me,
+            stop,
+            send: (o: object) => nym.client.send({
+              payload: { message: JSON.stringify(o), mimeType: 'text/plain' }, recipient: MAILBOX,
+            } as never) as Promise<void>,
+          };
+        },
+      );
+    } catch (e) {
+      setLink('failed');
+      mail = undefined;
+      throw e;
     }
-  });
+  })());
+
+  /** Drops a connection that stopped answering. The old one stays a while in case an answer is late. */
+  async function retire(old: Mail) {
+    if ((await mail?.catch(() => undefined)) !== old) return;
+    mail = undefined;
+    setLink('failed');
+    setTimeout(old.stop, 20_000);
+  }
+
+  async function connect(signal?: AbortSignal) {
+    for (let left = order.length - 1; ; left--) {
+      signal?.throwIfAborted();
+      try { return await open(); } catch (e) { if (!left) throw e; }
+    }
+  }
+
+  const ask: Ask = async (what, body, signal) => {
+    await connect(signal);
+    signal?.throwIfAborted();
+    return logged({ what, to: 'Hushsign service', route: 'nym', why: '' }, async () => {
+      const req = randomHex(8);
+      try {
+        for (let i = 0; i < 6; i++) {
+          const m = await connect(signal);
+          signal?.throwIfAborted();
+          const got = new Promise<Reply>((r) => waiting.set(req, r));
+          try {
+            await within(m.send({ ...body, req, from: m.address }), 8_000, 'Nym gateway timed out.', signal);
+          } catch {
+            signal?.throwIfAborted();
+            await retire(m);
+            continue;
+          }
+          const r = await within(got, 8_000, 'timeout', signal).catch(() => null);
+          signal?.throwIfAborted();
+          if (r?.error) throw new Error(`Hushsign said: ${r.error}`);
+          if (r) return r;
+          if (i % 2) await retire(m);
+        }
+        throw new Error('Hushsign did not answer through Nym. Nothing was sent another way.');
+      } finally {
+        waiting.delete(req);
+      }
+    });
+  };
+  const close = () => {
+    void mail?.then((m) => m.stop(), () => {});
+    mail = undefined;
+  };
+  return { open, ask, close };
 }
+
+const main = line('The first hop into Nym has to be direct.', setLink);
+const { ask } = main;
+
+/** A separate Nym identity, so our service cannot match its messages to the rest of this visit by return address. */
+export const newLine = () => line('A new Nym identity for one withdrawal. The first hop has to be direct.', () => {});
 
 export const mailPut = (room: string, data: string) =>
   ask('Leave a sealed message', { op: 'put', room, id: randomHex(16), data });
@@ -177,15 +201,15 @@ export const mailGet = (room: string, after: number, signal?: AbortSignal) =>
 /** Gives this room's link to our own second signer, for visitors without a teammate. */
 export const inviteSigner = (secret: string) => ask('Invite our signer', { op: 'invite', secret });
 
-export async function askChain(what: string, calls: { method: string; params: unknown[] }[], signal?: AbortSignal): Promise<RpcResult[]> {
-  const r = await ask(what, { op: 'rpc', calls }, signal);
+export async function askChain(what: string, calls: { method: string; params: unknown[] }[], signal?: AbortSignal, via = ask): Promise<RpcResult[]> {
+  const r = await via(what, { op: 'rpc', calls }, signal);
   if (r.results?.length !== calls.length) throw new Error('BNB Chain sent an incomplete answer.');
   return r.results;
 }
 
 /** The pool's public records, the same pages for everyone. */
 export const poolGet = (after: number) => ask('Read the private pool', { op: 'pool', after });
-export const poolRelay = (id: string, data: string) => ask('Send a private withdrawal', { op: 'relay', id, data });
+export const poolRelay = (id: string, data: string, via: Ask) => via('Send a private withdrawal', { op: 'relay', id, data });
 
 /** Proving files are part of this website, like its code. They say nothing about a payment. */
 export const siteFile = (path: string) => logged(
@@ -231,4 +255,4 @@ export async function tryBypass(): Promise<{ blocked: boolean; host: string }> {
   return { blocked, host };
 }
 
-export const connect = () => openMail();
+export const connect = main.open;
