@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { AlertCircle, Check, Copy as CopyIcon, Mail, Radio, X } from 'lucide-react';
 import { formatEther, zeroAddress } from 'viem';
 import { unit, type Payment } from './core/safe';
+import { Journey, type Outcome } from './Journey';
+import { advance, finish, type Mark, type Stage, type Step } from './core/steps';
 import { netState, outdated, watchNet } from './core/net';
 
 export const useNet = () => useSyncExternalStore(watchNet, netState);
@@ -49,7 +51,7 @@ export function Problem({message}: {message: string}) {
 }
 
 export function Transit({stage}: {stage: string}) {
-  const { link } = useNet();
+  const { link, retrying } = useNet();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 15000);
@@ -58,16 +60,27 @@ export function Transit({stage}: {stage: string}) {
   return <span className="transit" role="status">
     <span className="track"><i/><i/><i/><Mail size={15}/></span>
     {link === 'connecting' ? 'Connecting to Nym…' : link === 'failed' ? 'Nym disconnected' : stage}
-    {slow && <small>Still waiting. A new gateway can take 40 seconds. No direct fallback.</small>}
+    {link === 'connecting' && retrying ? <small>That gateway didn’t answer. Trying another.</small>
+      : slow && <small>{link === 'ready' ? 'Taking longer than usual. Still trying through Nym.' : 'Joining Nym can take up to 40 seconds.'}</small>}
   </span>;
 }
 
-type Action = { children: ReactNode; run: (stage: (text: string) => void) => Promise<unknown>;
+type Action = { children: ReactNode; run: (stage: Stage) => Promise<unknown>;
   onBusy?: (busy: boolean) => void; id?: string; busy?: string; disabled?: boolean; secondary?: boolean;
   /** Runs in this browser only, so it does not show the Nym journey. */
-  local?: boolean };
+  local?: boolean;
+  /** What the action goes through, shown as a checklist instead of one line. */
+  steps?: Step[] };
 
-export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym…', disabled, secondary, local }: Action) {
+/** Long enough to see the last step sealed. */
+const SEALED = 1500;
+
+export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym…', disabled, secondary, local, steps }: Action) {
+  const [plan, setPlan] = useState<Step[]>();
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [outcome, setOutcome] = useState<Outcome>('running');
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
   return <div className="action">
@@ -75,9 +88,30 @@ export function Act({ children, run, onBusy, id, busy = 'Travelling through Nym�
       onBusy?.(true);
       setStage(busy);
       setError('');
-      try { await run(setStage); } catch (e) { setError((e as Error).message); } finally { setStage(''); onBusy?.(false); }
+      setPlan(steps);
+      setMarks([]);
+      setOutcome('running');
+      const report: Stage = (text, tx) => {
+        setStage(text);
+        if (steps) setMarks((m) => advance(m, steps, text, tx, Date.now()));
+      };
+      try {
+        await run(report);
+        if (steps) {
+          setMarks((m) => finish(m, Date.now()));
+          setOutcome('done');
+          await new Promise((r) => setTimeout(r));
+          if (alive.current) await new Promise((r) => setTimeout(r, SEALED));
+          setPlan(undefined);
+        }
+      } catch (e) {
+        setMarks((m) => finish(m, Date.now()));
+        setOutcome('failed');
+        setError((e as Error).message);
+      } finally { setStage(''); onBusy?.(false); }
     }}>{stage ? <Radio className="pulse" /> : null}{children}</button>
-    {stage && (local ? <p role="status">{stage}</p> : <Transit stage={stage} />)}
+    {plan && marks.length > 0 && <Journey plan={plan} marks={marks} outcome={outcome} />}
+    {stage && !plan && (local ? <p role="status">{stage}</p> : <Transit stage={stage} />)}
     {error && <Problem message={error} />}
   </div>;
 }

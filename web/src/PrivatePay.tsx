@@ -4,6 +4,8 @@ import { ArrowUpRight, Check, LockKeyhole, RefreshCw } from 'lucide-react';
 import { me, saveWithdrawal, type Withdrawal } from './core/local';
 import type { Received } from './core/private';
 import { unit } from './core/safe';
+import { PLANS, STEPS, type Stage } from './core/steps';
+import wax from './art/wax.webp';
 import { relayFee, relayGasPrice, tooSmall, USDT_PER_BNB } from './core/pool';
 import { client } from './core/chain';
 import { Backup } from './Backup';
@@ -85,7 +87,7 @@ function Money({note, done, busy, setBusy, price, refresh}: MoneyProps) {
         {review === 'exit' ? <>
           <p>This sends the full note to your current wallet and publicly links it to this deposit. You pay gas in test BNB.</p>
           <code>{account.address}</code>
-          <Act id="exit" onBusy={setBusy} disabled={busy} busy="Preparing the exit…" run={async stage =>
+          <Act id="exit" onBusy={setBusy} disabled={busy} steps={PLANS.exit} run={async stage =>
             done({tx:await (await pool()).exit(account, note, stage), kind:'Public exit'})}>
             Exit publicly · {formatEther(note.value)} {unit(note)}
           </Act>
@@ -97,7 +99,7 @@ function Money({note, done, busy, setBusy, price, refresh}: MoneyProps) {
             <dt>Relayer fee <small>· 0.1% plus estimated gas</small></dt><dd>{formatEther(fee)} {unit(note)}</dd>
             <dt>You receive</dt><dd><b>{formatEther(note.value - fee)} {unit(note)}</b></dd>
           </dl>
-          <Act id="withdraw" onBusy={setBusy} disabled={busy} busy="Preparing the withdrawal…" run={async stage => {
+          <Act id="withdraw" onBusy={setBusy} disabled={busy} steps={PLANS.withdraw} run={async stage => {
             try { await done({tx:await (await pool()).withdraw(account, note, to, fee, stage), kind:'Private withdrawal'}); }
             catch (e) {
               setFailure((e as Error).message);
@@ -130,6 +132,7 @@ export function PrivatePay() {
   const [backup, setBackup] = useState<'save' | 'restore'>();
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [setting, setSetting] = useState(false);
   const [needsGas, setNeedsGas] = useState(false);
   const [problem, setProblem] = useState('');
   useEffect(() => {
@@ -139,6 +142,7 @@ export function PrivatePay() {
       const ready = await p.isSetUp(account.address);
       if (!active) return;
       setOn(ready);
+      if (!ready) p.warm();
       if (ready) {
         const found = await p.received(account);
         if (active) setNotes(found);
@@ -147,18 +151,19 @@ export function PrivatePay() {
       .finally(() => { if (active) setChecking(false); });
     return () => { active = false; };
   }, [account]);
-  const load = async (stage: (message: string) => void) => {
+  const load = async (stage: Stage) => {
     setProblem('');
     const p = await pool();
     if (on === false) {
-      setOn(undefined);
+      setSetting(true);
       setNeedsGas(false);
       try { await p.setUp(account, stage); }
       catch (error) {
+        setOn(undefined);
         setNeedsGas(/insufficient funds|exceeds the balance|not enough funds/i.test((error as Error).message));
         throw error;
       }
-      stage('Checking registration through Nym…');
+      stage(STEPS.registered.doing);
     }
     const ready = await p.isSetUp(account.address);
     setOn(ready);
@@ -172,17 +177,18 @@ export function PrivatePay() {
       <p>Receive BNB or USDT without your address appearing in the Safe’s deposit. Only your wallet can withdraw your notes.</p>
     </div></div>
     <section className="paper form">
-      <h2>{on ? 'Share with payroll' : on === false ? 'Enable private pay' : 'Your wallet is unlocked'}</h2>
-      {on && <><div className="row"><code id="pay-me">{account.address}</code><Copy value={account.address} /></div>
+      <h2>{setting ? 'Setting up private pay' : on ? 'Share with payroll' : on === false ? 'Enable private pay' : 'Your wallet is unlocked'}</h2>
+      {on && !setting && <><div className="row"><code id="pay-me">{account.address}</code><Copy value={account.address} /></div>
         <p className="hint"><Check />Private pay is on. Back up this wallet, then share only the address above with your team.</p></>}
-      {on === false && <>
+      {on === false && !setting && <>
         <p>One last step to get your payroll address. Setup publishes your public keys on BNB Chain. MegaFuel normally covers gas.</p>
       </>}
       {!on && needsGas && <details><summary>Fund gas with test BNB</summary><p>This address is for gas only. Check registration again before enabling Private pay.</p><code>{account.address}</code></details>}
       {problem && <Problem message={problem} />}
       {checking ? <Transit stage={on ? 'Finding your payments…' : 'Checking private pay through Nym…'} /> :
-      <Act id={on === false ? 'turn-on' : 'check-pay'} onBusy={setBusy} disabled={busy} secondary={on} busy={on === false ? 'Creating your private account…' : 'Reading the private pool through Nym…'} run={load}>
-        {on === false ? 'Turn on private pay' : <><RefreshCw />{on ? 'Check again' : 'Check my private pay'}</>}
+      <Act id={on === false || setting ? 'turn-on' : 'check-pay'} onBusy={(b) => { setBusy(b); if (!b) setSetting(false); }} disabled={busy} secondary={on && !setting}
+        steps={on === false ? PLANS.setUp : undefined} busy="Reading the private pool through Nym…" run={load}>
+        {on === false || setting ? 'Turn on private pay' : <><RefreshCw />{on ? 'Check again' : 'Check my private pay'}</>}
       </Act>}
       <div className="row wallet-tools">
         <button disabled={busy} className="secondary" onClick={() => setBackup('save')}>Back up wallet</button>
@@ -190,11 +196,11 @@ export function PrivatePay() {
       </div>
       {backup && <Modal title="Wallet backup" close={() => setBackup(undefined)}><Backup restore={backup === 'restore'} /></Modal>}
     </section>
-    {paid && <p role="status" id="taken-out"><Check size={16} /> Confirmed. <a target="_blank" rel="noreferrer" href={scan('tx', paid)}>View on BscScan <ArrowUpRight size={15} /></a>
+    {paid && <p role="status" id="taken-out"><img src={wax} alt="" width="34" /> Confirmed. <a target="_blank" rel="noreferrer" href={scan('tx', paid)}>View on BscScan <ArrowUpRight size={15} /></a>
       {unsaved && ' This device couldn’t save your receipt. Keep the transaction link.'}</p>}
-    {on && <div className="row spread payout-heading"><h2>Available to withdraw</h2><a href="#/withdrawals">Withdrawals <ArrowUpRight size={15}/></a></div>}
-    {notes && <Balances notes={notes} price={price}/>}
-    {notes && !notes.length && <p id="no-notes">No unspent notes for this wallet. After your team sends payroll, allow time for confirmation, then check again.</p>}
+    {on && !setting && <div className="row spread payout-heading"><h2>Available to withdraw</h2><a href="#/withdrawals">Withdrawals <ArrowUpRight size={15}/></a></div>}
+    {notes && !setting && <Balances notes={notes} price={price}/>}
+    {notes && !setting && !notes.length && <p id="no-notes">No unspent notes for this wallet. After your team sends payroll, allow time for confirmation, then check again.</p>}
     {notes?.map((n) => <Money key={n.commitment} note={n} price={price} refresh={() => {
       setPrice(undefined);
       setRetry(r => r + 1);

@@ -1,0 +1,25 @@
+.journey { margin-top:20px; text-align:left }
+.journey ol { list-style:none; margin:0; padding:0 }
+.journey li { position:relative; display:grid; grid-template-columns:30px minmax(0,1fr) auto; gap:14px; padding-bottom:18px; align-items:start; transition:opacity .35s }
+.journey li:not(:last-child)::before { content:''; position:absolute; left:15px; top:32px; bottom:2px; border-left:1px dashed var(--line) }
+.journey li[data-state=done]:not(:last-child)::before { border-left:1px solid var(--green) }
+.journey li>i { position:relative; display:grid; place-items:center; width:30px; height:30px; border:1px solid var(--line); border-radius:50% }
+.journey li>i svg { width:15px; height:15px }
+.journey li>i img { width:38px; max-width:none; animation:seal-down .5s cubic-bezier(.2,.8,.3,1) }
+.journey li>i:has(img) { border-color:transparent!important }
+.journey b { display:block; font-weight:560; line-height:1.45; padding-top:3px }
+.journey small { display:block; color:var(--mute); font-size:13px; line-height:1.45 }
+.journey a { display:inline-flex; align-items:center; gap:4px; font-size:13px; text-decoration:underline; text-underline-offset:3px; padding:4px 0 }
+.journey time { font:13px/30px var(--mono); color:var(--mute); font-variant-numeric:tabular-nums }
+.journey [data-state=next] { opacity:.6 }
+.journey [data-state=done]>i { color:var(--green); border-color:currentColor }
+.journey [data-state=done]>i svg { animation:tick .3s ease-out }
+.journey [data-state=now]>i { color:var(--red); border-color:currentColor; animation:arrive .45s cubic-bezier(.2,.8,.3,1) }
+.journey [data-state=now]>i svg { animation:carry 1.8s ease-in-out infinite }
+.journey [data-state=failed]>i { color:#982916; border-color:currentColor }
+.journey .why { font-size:13px; line-height:1.5; color:var(--mute); margin:0; border-top:1px solid var(--line); padding-top:14px }
+@keyframes arrive { from { transform:translateY(-26px); opacity:0 } }
+@keyframes tick { from { transform:scale(.3); opacity:0 } }
+@keyframes carry { 50% { transform:translateY(-2px) rotate(-6deg) } }
+@keyframes seal-down { from { transform:scale(1.9) rotate(-14deg); opacity:0 } 65% { transform:scale(.92); opacity:1 } }
+.controls .action:has(.journey) { flex:1 1 100% }

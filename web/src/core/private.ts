@@ -15,9 +15,9 @@ import { ASP_REGISTRY, ENTRYPOINT, KEYSTORE, NATIVE, POOL, POOL_BLOCK, RELAY, re
 import { randomHex } from './seal';
 import { readDeposit, type Note, type Payee, type Payment } from './safe';
 import { validPrivatePayment } from './room';
+import { STEPS, type Stage } from './steps';
 
 /** Private payouts through Privacy Pools v2. Loaded only when needed: the proving code is large. */
-type Stage = (text: string) => void;
 export type Received = { commitment: Hex; label: Hex; value: bigint; token?: Address; approved: boolean; approvalUnavailable?: boolean };
 
 const logs: RpcLog[] = [];
@@ -180,27 +180,33 @@ export const isSetUp = async (who: Address) =>
 
 /** Publishes this wallet's public keys once. MegaFuel pays the gas. */
 export async function setUp(me: PrivateKeyAccount, stage?: Stage) {
-  const r = await (await session(me)).prepareRegisterKeystore();
+  stage?.(STEPS.pool.doing);
+  const s = await session(me);
+  stage?.(STEPS.keys.doing);
+  const r = await s.prepareRegisterKeystore();
   for (const tx of [r.keystoreCalldata, r.viewingKeyCalldata]) {
     if (!tx) continue;
-    stage?.(tx === r.viewingKeyCalldata ? 'Almost done · Publishing your viewing key…' : 'Creating your private account…');
-    await send(me, { to: tx.to as Address, data: tx.data as Hex });
+    const { doing } = tx === r.viewingKeyCalldata ? STEPS.viewing : STEPS.account;
+    stage?.(doing);
+    await send(me, { to: tx.to as Address, data: tx.data as Hex }, true, (hash) => stage?.(doing, hash));
   }
 }
 
 /** Builds one pool deposit per person. The proofs are made in this browser. */
 export async function makeNotes(me: PrivateKeyAccount, payees: Payee[], token?: Address, stage?: Stage): Promise<Note[]> {
+  stage?.(STEPS.payees.doing);
   const ready = await Promise.all(payees.map((p) => isSetUp(p.to)));
   const missing = payees.filter((_, i) => !ready[i]).map((p) => p.name || `${p.to.slice(0, 6)}…${p.to.slice(-4)}`);
   if (missing.length) throw new Error(`${missing.join(', ')} can’t be paid privately yet. Ask them to open Private pay and turn it on.`);
   if (payees.some(({ value }) => tooSmall(BigInt(value), relayFee(BigInt(value), relayGasPrice(0n), token)))) {
     throw new Error('The minimum withdrawal fee would take over 90% of a payment. Increase it or choose Public.');
   }
-  stage?.('Reading the private pool through Nym…');
+  stage?.(STEPS.pool.doing);
   const s = await session(me);
+  stage?.(STEPS.notes.doing);
   const notes: Note[] = [];
   for (const [i, p] of payees.entries()) {
-    stage?.(`Making the private note ${i + 1} of ${payees.length}…`);
+    stage?.(`Note ${i + 1} of ${payees.length}`);
     const params = { tokenId: token ?? NATIVE, value: numberToHex(BigInt(p.value)) };
     const { depositTx, pendingNote } = isAddressEqual(p.to, me.address)
       ? await s.prepareDeposit(params as never)
@@ -275,21 +281,21 @@ export async function withdraw(me: PrivateKeyAccount, note: Received, to: Addres
   if (!note.approved) throw new Error('Wait for the pool to approve this payment.');
   if (isAddressEqual(to, zeroAddress) || isAddressEqual(to, me.address)) throw new Error('Use a new destination address.');
   if (tooSmall(note.value, fee)) throw new Error('The fee would take too much of this payment.');
-  stage?.('Reading the private pool through Nym…');
+  stage?.(STEPS.pool.doing);
   const own = newLine();
   // Connects while the proof is made. A failure here is retried when the withdrawal is sent.
   own.open().catch(() => {});
   try {
     const s = await session(me);
     await s.discoverNotes({ fromBlock: numberToHex(POOL_BLOCK) });
-    stage?.('Proving the money is yours…');
+    stage?.(STEPS.proof.doing);
     const { transactTx } = await s.prepareWithdraw({
       inputCommitments: [note.commitment], tokenId: note.token ?? NATIVE, amount: numberToHex(note.value - fee), feeAmount: numberToHex(fee), feeRecipient: zeroAddress,
       recipientAddress: to, processorAddress: RELAY,
     } as never).catch(spentElsewhere);
     const data: Hex = `${RELAY_CALL}${(transactTx as { data: Hex }).data.slice(10)}`;
-    stage?.('Sending through a separate Nym identity · Waiting for BNB Chain…');
-    const tx = await submitWithdrawal(data, own.ask);
+    stage?.(STEPS.relay.doing);
+    const tx = await submitWithdrawal(data, own.ask, () => stage?.(STEPS.confirm.doing));
     taken.add(note.commitment);
     return tx;
   } finally {
@@ -297,12 +303,13 @@ export async function withdraw(me: PrivateKeyAccount, note: Received, to: Addres
   }
 }
 
-export async function submitWithdrawal(data: Hex, via: Ask): Promise<Hex> {
+export async function submitWithdrawal(data: Hex, via: Ask, onReceived?: () => void): Promise<Hex> {
   const chain = clientVia(via);
   const id = randomHex(16);
   for (let i = 0; i < 40; i++) {
     const { state, tx } = await poolRelay(id, data, via);
     if (state === 'done' && tx && isHash(tx)) {
+      if (!i) onReceived?.();
       const [sent, receipt] = await Promise.all([chain.getTransaction({ hash: tx }), chain.getTransactionReceipt({ hash: tx })]);
       if (receipt.status !== 'success' || !sent.to || !isAddressEqual(sent.to, RELAY) || sent.input !== data) {
         throw new Error('The withdrawal receipt does not match. Check your private pay again.');
@@ -310,6 +317,7 @@ export async function submitWithdrawal(data: Hex, via: Ask): Promise<Hex> {
       return tx;
     }
     if (state && REASONS[state]) throw new Error(REASONS[state]);
+    if (!i) onReceived?.();
     await pause(3000);
   }
   throw new Error('BNB Chain has not confirmed the withdrawal yet. Refresh before trying again.');
@@ -317,12 +325,13 @@ export async function submitWithdrawal(data: Hex, via: Ask): Promise<Hex> {
 
 /** The pool's emergency exit bypasses approval and the relayer, but shows this wallet's address. */
 export async function exit(me: PrivateKeyAccount, note: Received, stage?: Stage): Promise<Hex> {
+  stage?.(STEPS.pool.doing);
   const s = await session(me);
   await s.discoverNotes({ fromBlock: numberToHex(POOL_BLOCK) });
-  stage?.('Proving the money is yours…');
+  stage?.(STEPS.proof.doing);
   const { ragequitTx } = await s.prepareRageQuit({ commitment: note.commitment }).catch(spentElsewhere);
-  stage?.('Sending through Nym · Waiting for BNB Chain…');
-  const { transactionHash } = await send(me, { to: POOL, data: ragequitTx.data as Hex }, false);
+  stage?.(STEPS.exit.doing);
+  const { transactionHash } = await send(me, { to: POOL, data: ragequitTx.data as Hex }, false, (hash) => stage?.(STEPS.exit.doing, hash));
   taken.add(note.commitment);
   return transactionHash;
 }

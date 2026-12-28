@@ -7,9 +7,9 @@ import { buildRoom, emptyRoom, funds, nextNonce, pack, signPayment, slipStatus, 
 import { BATCH, createdSafe, createSafeCall, executeCall, paymentHash, paying, unit, type Payee } from './core/safe';
 import { open, randomHex, roomKeys, seal, type RoomKeys } from './core/seal';
 import { executed, knownSafe } from './core/verify';
+import { STEPS, type Stage } from './core/steps';
 
 const POLL = 5000;
-type Stage = (text: string) => void;
 type Entries = NonNullable<Awaited<ReturnType<typeof unpack>>>[];
 
 async function fetchNew(k: RoomKeys, after: number, signal?: AbortSignal) {
@@ -170,15 +170,17 @@ export function useRoom(secret: string) {
     },
     createSafe: async (threshold: number, stage?: Stage) => {
       if (pending) throw new Error('Sync the confirmed transaction first.');
+      stage?.(STEPS.signers.doing);
       await collect();
       const { members, safes, opener } = latest.current;
       if (safes.length) throw new Error('This room already has a Safe.');
       if (opener !== account.address) throw new Error('Only the person who opened this room can create the Safe.');
       if (members.length !== room.members.length) throw new Error('A new signer joined. Review the owner list before creating the Safe.');
       const owners = members.map((m) => m.address);
-      stage?.('Creating the Safe through Nym…');
-      const receipt = await send(account, createSafeCall(owners, threshold, BigInt(`0x${randomHex(16)}`)));
+      stage?.(STEPS.safe.doing);
+      const receipt = await send(account, createSafeCall(owners, threshold, BigInt(`0x${randomHex(16)}`)), true, (tx) => stage?.(STEPS.safe.doing, tx));
       const made = createdSafe(receipt);
+      stage?.(STEPS.room.doing);
       await publish({ kind: 'safe', safe: made }, stage);
       return made;
     },
@@ -190,11 +192,13 @@ export function useRoom(secret: string) {
       }) };
       // If someone else's slip reached the mailbox first with the same number, take the next one.
       for (let i = 0; i < 5; i++) {
+        stage?.(STEPS.number.doing);
         const [s] = await Promise.all([readSafe(address), collect()]);
         ++refreshId.current;
         setSafe(s);
         if (BigInt(order.value) > funds(s, order)) throw new Error(`Not enough test ${unit(order)}. Fund the Safe and try again.`);
         const payment = { safe: address, ...order, nonce: nextNonce(s, latest.current.slips) };
+        stage?.(STEPS.slip.doing);
         await post({ kind: 'propose', note, payment }, stage);
         const mine = latest.current.slips.find((x) => x.hash === paymentHash(payment));
         if (mine && slipStatus(mine, s, latest.current.slips).state !== 'replaced') return;
@@ -222,6 +226,7 @@ export function useRoom(secret: string) {
     pay: async (slip: Slip, stage?: Stage): Promise<Hex> => {
       if (pending) throw new Error('Sync the confirmed transaction first.');
       if (slip.payment.safe !== address || slip.hash !== paymentHash(slip.payment)) throw new Error('Payment does not match this Safe.');
+      stage?.(STEPS.check.doing);
       const [s] = await Promise.all([readSafe(address), collect()]);
       const current = latest.current.slips.find(item => item.hash === slip.hash);
       if (!current || !s.owners.some(owner => isAddressEqual(owner, account.address))) throw new Error('Only a current Safe owner can send this payment.');
@@ -229,9 +234,10 @@ export function useRoom(secret: string) {
       if (state === 'closed') throw new Error('This payment number was already used. Refresh the Safe.');
       if (state !== 'ready') throw new Error('This payment is not ready to send.');
       if (funds(s, slip.payment) < BigInt(slip.payment.value)) throw new Error(`The Safe does not hold enough test ${unit(slip.payment)}.`);
-      stage?.('Sending through Nym · Waiting for BNB Chain…');
-      const r = await send(account, executeCall(slip.payment, valid.slice(0, s.threshold)));
+      stage?.(STEPS.pay.doing);
+      const r = await send(account, executeCall(slip.payment, valid.slice(0, s.threshold)), true, (tx) => stage?.(STEPS.pay.doing, tx));
       if (!executed(r, address, slip.hash)) throw new Error(`Safe execution not confirmed. Check ${r.transactionHash} before trying again.`);
+      stage?.(STEPS.room.doing);
       await publish({ kind: 'sent', hash: slip.hash, tx: r.transactionHash }, stage);
       await refresh();
       return r.transactionHash;

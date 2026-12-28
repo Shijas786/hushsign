@@ -8,6 +8,7 @@ import { funds, nextNonce, slipStatus, todo } from './core/room';
 import { unit } from './core/safe';
 import { Backup } from './Backup';
 import { useRoom } from './useRoom';
+import { PLANS } from './core/steps';
 import { Act, Chain, Copy, Modal, Problem, scan, short, Transit } from './ui';
 import { NewPayment } from './NewPayment';
 import { PaymentSlip } from './PaymentSlip';
@@ -182,7 +183,7 @@ function Setup({r}: {r: RoomModel}) {
       </label>
       {need > members.length && <p>Waiting for {need - members.length} more to join. To sign alone, set approvals to 1.</p>}
       <p className="hint">Allow about 20 seconds. If MegaFuel is unavailable, your browser wallet pays gas in test BNB.</p>
-      <Act id="create" onBusy={setBusy} busy="Checking signers…" disabled={!Number.isInteger(need) || need < 1 || need > members.length} run={(stage) => r.createSafe(need, stage)}>Create Safe <ArrowRight /></Act>
+      <Act id="create" onBusy={setBusy} steps={PLANS.createSafe} disabled={!Number.isInteger(need) || need < 1 || need > members.length} run={(stage) => r.createSafe(need, stage)}>Create Safe <ArrowRight /></Act>
     </>}
   </section>;
 }
