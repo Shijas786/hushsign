@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { parseEther } from 'viem';
 import { Home } from '../src/Home';
+import { payroll, Verify } from '../src/Records';
 import { Dashboard } from '../src/Dashboard';
 import { NewPayment } from '../src/NewPayment';
 import { PrivatePay } from '../src/PrivatePay';
@@ -188,8 +189,30 @@ test('does not stamp a payroll when verification is unavailable', async () => {
   await click('#check-payroll');
   expect(page.querySelector('[role=alert]')?.textContent).toContain('Nym');
   expect(page.querySelector('.stamp')).toBeNull();
+  expect(page.querySelector('.verification-route')).toBeNull();
   expect(savedRooms()).toHaveLength(0);
   expect(localStorage.length).toBe(0);
+});
+
+test('loads a payroll without a wallet and shows only that verification’s measured reads', async () => {
+  const address = `0x${'12'.repeat(20)}` as const;
+  vi.mocked(verifyPayment).mockResolvedValueOnce({
+    safe:address, to:address, value:1n, owners:[address], signers:[address], threshold:1, block:750n,
+    batches:[{what:'Payment and receipt',count:2,ms:123},{what:'Safe contract',count:2,ms:2300}],
+  });
+  await act(async () => root.render(createElement(Verify, {initial:''})));
+  await click('.blank button');
+  expect(verifyPayment).not.toHaveBeenCalled();
+  await click('#check');
+  expect(verifyPayment).toHaveBeenCalledWith(payroll);
+  const trail = page.querySelector('.verification-route');
+  expect(trail?.textContent).toContain('4 chain reads');
+  expect(trail?.textContent).toContain('Block 750');
+  expect([...trail!.querySelectorAll('code')].map(c => c.textContent)).toEqual(['123 ms','2.30 s']);
+  expect(localStorage.length).toBe(0);
+  vi.mocked(verifyPayment).mockRejectedValueOnce(new Error('Nym did not connect'));
+  await click('#check');
+  expect(page.querySelector('.verification-route')).toBeNull();
 });
 
 test('defaults to private payroll and a funded currency but keeps single and public payments', async () => {

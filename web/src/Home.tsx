@@ -6,6 +6,7 @@ import { verifyPayment, type Proof } from './core/verify';
 import { savedRooms, saveRoom, unlocked, walletState } from './core/local';
 import { newSecret } from './core/seal';
 import { Backup } from './Backup';
+import { payroll, VerificationRoute } from './Records';
 import { Act, Chain, Modal, Payees, Problem, scan, short } from './ui';
 import mark from './art/mark.svg';
 import wax from './art/wax.webp';
@@ -41,8 +42,6 @@ const steps = [
   { icon: Wallet, title: 'Withdraw privately', body: 'Each payee owns their note. They choose a fresh address and review the fee of 0.1% plus estimated gas before withdrawing.' },
 ];
 
-const payroll = '0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864';
-
 function PayrollPreview() {
   const [proof, setProof] = useState<Proof>();
   return <section id="receipt" className="band payout" aria-labelledby="payroll-title">
@@ -73,6 +72,7 @@ function PayrollPreview() {
             <div className="ink"><strong>Signer {i + 1}</strong></div>
             <span className="caption-name" title={address}><Check size={15}/> {short(address)}</span>
           </div>)}</div>
+          <VerificationRoute proof={proof}/>
         </div> : <div className="form">
           <Fingerprint className="accent" />
           <h3>Check the signatures</h3>

@@ -59,7 +59,7 @@ const within = <T,>(p: Promise<T>, ms: number, msg: string, signal?: AbortSignal
 };
 
 export type RpcResult = { result?: unknown; error?: { code: number; message: string } };
-type Reply = { req: string; error?: string; items?: { seq: number; id: string; data: string }[]; more?: boolean; results?: RpcResult[]; ip?: string; state?: string; tx?: Hex | null };
+type Reply = { req: string; error?: string; items?: { seq: number; id: string; data: string }[]; more?: boolean; results?: RpcResult[]; ip?: string; echo?: string; state?: string; tx?: Hex | null };
 type Mail = { send: (o: object) => Promise<void>; address: string; stop: () => void };
 const waiting = new Map<string, (r: Reply) => void>();
 
@@ -197,13 +197,17 @@ export const siteFile = (path: string) => logged(
   },
 );
 
-export const exitIp = async () => (await ask('Check the relay’s outbound IP', { op: 'exit' })).ip!;
+export async function compareIps() {
+  const [you, relay] = await Promise.all([homeIp(), ask('Check the relay’s outbound IP', { op: 'exit' })]);
+  if (!you || !relay.ip || !relay.echo) throw new Error('Both addresses and the echo service are required. Please retry.');
+  return { you, chain: relay.ip, sameEcho: relay.echo === new URL('/api/ip', location.origin).href };
+}
 
 /** The page host already sees this address when the page loads. */
-export const homeIp = () => logged(
+const homeIp = () => logged(
   { what: 'Look up your own IP', to: location.host, route: 'direct', why: 'You asked for it. Only this website sees it.' },
   async () => {
-    const r = await fetch('/api/ip', { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+    const r = await fetch('/api/ip', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000) });
     if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) throw new Error('IP comparison requires the hosted site’s IP endpoint.');
     return ((await r.json()) as { ip: string }).ip;
   },

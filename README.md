@@ -12,12 +12,12 @@ A team wallet needs several people to approve each payment. Those approvals usua
 | Do this | What you will see | You need |
 |---|---|---|
 | Choose **Start private payroll** on [Hushsign](https://hushsign.vercel.app) | A signing room with steps for setting up a Safe, funding it and preparing payroll | Test funds for the Safe, test BNB for the sender's gas |
-| [Open a private USDT payroll](https://hushsign.vercel.app/#/verify/0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864) and choose **Check on BNB Chain** | Two signatures and two pool deposits, with amounts but no payee addresses | Nothing |
+| [Open a private USDT payroll](https://hushsign.vercel.app/#/verify/0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864) and choose **Check on BNB Chain** | Two signatures, two deposits and a timed breakdown of your own verification through Nym | Nothing |
 | Choose **Get paid** or open [Private pay](https://hushsign.vercel.app/#/pay) | One-time setup or unspent notes, balances before fees and pool approval status | Back up the browser wallet before accepting money |
 | Open [Dashboard](https://hushsign.vercel.app/#/dashboard) | Reopen a room, retry an undelivered receipt, see locally saved withdrawals or back up your wallet | Unlock this browser or restore an encrypted backup |
 | Open [the app](https://hushsign.vercel.app) and choose **Try a public payment** | A public Safe payment on BSC testnet, signed by you and our automated signer | No wallet to install, no BNB while sponsorship is available |
 | Open [this payroll](https://hushsign.vercel.app/#/verify/0xcc80bb9087da302514772086ba5f586bb6eed654ca53a527f39b798891e92069) and choose **Check on BNB Chain** | 12 people paid in one transaction, and the two signers who approved it | Nothing |
-| Open [Routing report](https://hushsign.vercel.app/#/routing) and choose **Try to skip Nym** | Your own browser blocking the direct call | Nothing |
+| Open [Routing report](https://hushsign.vercel.app/#/routing), choose **Compare IPs** and **Try to skip Nym** | The same endpoint sees your browser and the relay separately. Browser policy blocks direct RPC. | Nothing |
 | Read [the published routing report](docs/ROUTING-REPORT.md) | Every host contacted, both IP addresses, and speed with and without Nym | Nothing |
 
 ## How it works
@@ -41,7 +41,7 @@ flowchart LR
   W[Payee browser] -->|Pool reads and proof| N
 ```
 
-Small requests took about 1.2 seconds through Nym and 0.1 directly in [one run](docs/ROUTING-REPORT.md#4-speed-with-and-without-nym). Syncing pool history, proving, gateway changes and chain confirmation take longer. If Nym drops, sending stops. It never switches to a direct connection.
+Compare [direct and Nym timings](docs/ROUTING-REPORT.md#4-speed-with-and-without-nym) for common chain reads. Syncing pool history, proving, gateway changes and chain confirmation take longer. If Nym drops, sending stops. It never switches to a direct connection.
 
 ## Parts
 
