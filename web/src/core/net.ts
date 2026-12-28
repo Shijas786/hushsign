@@ -64,6 +64,9 @@ type Reply = { req: string; error?: string; items?: { seq: number; id: string; d
 type Mail = { send: (o: object) => Promise<void>; address: string; stop: () => void };
 const waiting = new Map<string, (r: Reply) => void>();
 
+/** Each release renames its files, so a page left open across one can no longer load the parts it has not used yet. */
+export const outdated = (e: unknown) => /dynamically imported module|importing a module script failed/i.test(String(e));
+
 /** The SDK starts a worker but offers no way to end it, so keep a handle on the one it creates. */
 async function startNym() {
   const { createNymMixnetClient } = await import('@nymproject/sdk-full-fat');
@@ -151,7 +154,7 @@ function line(why: string, setLink: (v: Link) => void) {
     for (let left = order.length - 1; ; left--) {
       signal?.throwIfAborted();
       try { return await open(); } catch (e) {
-        if (!MAILBOX) throw e;
+        if (!MAILBOX || outdated(e)) throw e;
         if (!left || !await directoryUp()) throw new Error('Nym did not connect.', { cause: e });
       }
     }

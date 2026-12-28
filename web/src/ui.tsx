@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { AlertCircle, Check, Copy as CopyIcon, Mail, Radio, X } from 'lucide-react';
 import { formatEther, zeroAddress } from 'viem';
 import { unit, type Payment } from './core/safe';
-import { netState, watchNet } from './core/net';
+import { netState, outdated, watchNet } from './core/net';
 
 export const useNet = () => useSyncExternalStore(watchNet, netState);
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -33,6 +33,9 @@ export function Copy({value, label}: {value: string; label?: string}) {
 }
 
 export function Problem({message}: {message: string}) {
+  if (outdated(message)) return <p role="alert"><AlertCircle size={18}/>
+    <span>This page couldn’t load a file it needs. Hushsign may have been updated since you opened it. Copy anything you typed but haven’t sent, refresh, then unlock your wallet again.<br/>
+    <button type="button" className="secondary" onClick={() => location.reload()}>Refresh</button></span></p>;
   const reason = /insufficient funds|exceeds the balance|not enough funds/i.test(message)
     ? 'Your wallet needs more test BNB for gas. Fund the signing wallet, not the Safe.'
     : /room is full/i.test(message)
