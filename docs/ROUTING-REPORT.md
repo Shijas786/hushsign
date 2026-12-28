@@ -1,44 +1,60 @@
 # Routing report
 
-Written by `npm run report` on 2026-12-26. Raw data: [routing-report.json](routing-report.json).
+Written by `npm run report` on 2026-12-28. Raw data: [routing-report.json](routing-report.json).
 
 ## 1. Every connection the browser opened
 
-One visit to [the live site](https://hushsign.vercel.app) that verified a payment and compared IP addresses.
+One visit to [verify a USDT payroll](https://hushsign.vercel.app/#/verify/0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864) and compare IPs. Two signatures, two deposits. Receipt check: Payment and receipt: 6.65 s; Safe contract: 1.14 s; Owners and threshold: 1.05 s. The original payment used a direct integration test. These timings measure verification through Nym. For payments and withdrawals sent through Nym, see section 5.
 
 | Host | Requests | Why |
 |---|---|---|
 | `hushsign.vercel.app` | 12 | Loads the page, and tells you your own IP when you ask |
 | `validator.nymtech.net` | 5 | Nym’s public directory of gateways |
-| `nym-exit.nl-12.silentriver.foo:9001` | 2 | Nym entry gateway. Carries encrypted packets |
+| `exits-nl-13.aurorasky.org:9001` | 2 | WebSocket used during Nym verification |
 
-These three kinds of host see your IP. No BNB Chain node is in the list: those calls travel inside the Nym packets to the Hushsign service, which passes them on.
+These hosts see your IP. The table counts requests and WebSocket openings observed by Playwright before the bypass test, not packets. The [browser transport](../web/src/core/net.ts) and [relay](../mailbox/src/relay.rs) handle these flows:
+
+| Flow | Route | Reason |
+|---|---|---|
+| Room reads, encrypted messages, signer invitations | Nym | The mailbox has no browser HTTP endpoint. The optional automated signer receives its room key. |
+| Safe, balances, receipts, registration, transaction submission, sponsorship | Nym | RPC batches and signed transactions go to the mailbox. |
+| Pool history, approvals, withdrawal proofs and status | Nym | Common index pages are filtered locally; the relay submits withdrawals. |
+| Website, scripts, fonts and proving files | Direct to site | Public assets bootstrap the app and prover. File timing can reveal activity. |
+| Directory and gateway connection | Direct to Nym | Required to join the mixnet. Gateway sockets carry encrypted traffic. |
+| IP comparison and bypass test | Explicit checks only | One direct IP lookup and one via Nym. The empty direct RPC probe should be blocked. |
+| Explorer, faucet and source links | Direct on navigation | External websites, not background requests. |
+| Service to BSC nodes, MegaFuel and IP echo | Direct from service | These see service egress. The service can link queries by Nym return address. |
 
 ## 2. Comparing browser and service egress
 
 | | Address |
 |---|---|
-| This browser | `140.232.64.x` |
-| Service egress, measured via ipify | `152.55.181.69` |
+| Browser → echo | `140.232.64.x` |
+| Browser → Nym → service → echo | `152.55.181.x` |
 
-The service receives calls from a Nym address. This compares the site host's view of the browser to an outbound IP check from the service; it is not an RPC provider's access log.
+The [same endpoint](https://hushsign.vercel.app/api/ip) saw **different addresses** before redaction. This compares egress, not an RPC provider's access log. Repeat with **Compare IPs** in [Routing report](https://hushsign.vercel.app/#/routing).
 
 ## 3. Trying to skip Nym
 
-The page tried to call a BNB Chain node directly. Result: **Browser blocked the direct request to bsc-testnet-rpc.publicnode.com.** The site's Content Security Policy allows only the page itself, Nym's directory and WebSocket gateways.
+The page tried to call a BNB Chain node directly. Result: **Browser blocked the direct request to bsc-testnet-rpc.publicnode.com.** The site's [connection policy](../web/vercel.json) allows the site, local blob and data URLs, Nym's directory and secure WebSockets. It does not restrict WebSockets to Nym gateways.
+
+**Failed connection:** In a separate browser context we blocked only the Nym directory (2 intercepted requests) and checked the same payroll. The app showed Nym offline and an error instead of a receipt. No other external host or blocked `connect-src` attempt appeared. This checks startup failure, not every possible interruption. The [transport tests](../web/test/net.test.ts) also exercise dropped replies and retries.
 
 ## 4. Speed with and without Nym
 
-10 rounds from one browser, taking turns. Both routes made the same calls. The direct route used one public node, which the service also tries first.
+10 rounds after Nym connection, alternating which route runs first. The [local benchmark](../web/report/page.ts) sends the same read-only calls both ways, rejecting RPC errors and missing results. Only this separate benchmark contacts PublicNode directly; the service can use another provider. Times include retries. Run `npm run report` in `web` with Chrome and a configured mailbox.
 
 | What | Nym, median | Nym, slowest | Direct, median | Direct, slowest |
 |---|---|---|---|---|
-| Read a Safe | 1.24 s | 1.55 s | 0.11 s | 0.24 s |
-| Look up a payment | 1.33 s | 2.00 s | 0.11 s | 0.13 s |
-| Prepare a transaction | 1.14 s | 1.99 s | 0.12 s | 0.15 s |
-| Leave a sealed message | 1.18 s | 1.45 s | – | – |
+| Read a Safe | 1.12 s | 1.80 s | 0.12 s | 0.24 s |
+| Look up a payment | 1.49 s | 2.76 s | 0.20 s | 0.22 s |
+| Identify a Safe | 1.05 s | 1.31 s | 0.11 s | 0.12 s |
+| Check USDT balance | 1.08 s | 1.18 s | 0.11 s | 0.13 s |
+| Read the gas price | 1.03 s | 1.25 s | 0.11 s | 0.12 s |
+| Prepare a transaction | 1.20 s | 1.37 s | 0.15 s | 0.18 s |
+| Leave a sealed message | 1.04 s | 2.54 s | – | – |
 
-A sealed message has no direct route to compare: the mailbox can only be reached through Nym.
+The benchmark uses a separate Safe for balance and contract queries. Message writes use random 400-byte payloads in one fresh room. The mailbox has no direct route to compare.
 
 ## 5. Private payroll over Nym
 
