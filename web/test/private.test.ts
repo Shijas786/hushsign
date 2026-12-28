@@ -170,8 +170,11 @@ test('only a current fee in the right asset, paid to the submitting relayer, can
       ] });
     expect(coversGas(call(), price, a.address)).toBe(true);
     expect(coversGas(call(quote, RELAY, a.address), price, a.address)).toBe(true);
-    expect(coversGas(call(), price + 1n, a.address)).toBe(false);
-    for (const invalid of [call(quote - 1n), call(quote + 1n), call(quote, b.address), call(quote, RELAY, b.address),
+    const at = (gas: bigint) => relayFee(value, gas, asset === USDT ? USDT : undefined);
+    expect(coversGas(call(), price * 3n / 2n, a.address)).toBe(true);
+    expect(coversGas(call(), price * 2n, a.address)).toBe(false);
+    expect(coversGas(call(at(price * 3n / 2n)), price, a.address)).toBe(true);
+    for (const invalid of [call(quote - 1n), call(at(price * 2n)), call(quote, b.address), call(quote, RELAY, b.address),
       call(quote, RELAY, zeroAddress, b.address), call(quote, RELAY, zeroAddress, asset, 1n)]) {
       expect(coversGas(invalid, price, a.address)).toBe(false);
     }
