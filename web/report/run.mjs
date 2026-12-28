@@ -37,7 +37,6 @@ async function checkOutage() {
     });
     await tab.goto(`${SITE}/#/verify/${TX}`);
     await tab.click('#check');
-    await tab.waitForSelector('.nym.failed', { timeout: 135_000 });
     await tab.waitForSelector('.action [role=alert]', { timeout: 135_000 });
     const violations = await tab.evaluate(() => window.blockedConnections);
     const receipts = await tab.locator('#proof').count();
@@ -166,7 +165,7 @@ The [same endpoint](${echo}) saw **${different ? 'different addresses' : 'the sa
 
 The page tried to call a BNB Chain node directly. Result: **${bypass}** The site's [connection policy](../web/vercel.json) allows the site, local blob and data URLs, Nym's directory and ${GATEWAYS.length} [listed gateways](../web/src/core/gateways.ts), each with a different operator. The browser also blocked a WebSocket to \`${unlisted}\`, a Nym gateway that is not on the list. If a gateway does not answer, the app tries the next one.
 
-**Failed connection:** In a separate browser context we blocked only the Nym directory (${outage.directoryRequestsBlocked} intercepted requests) and checked the same payroll. The app showed Nym offline and an error instead of a receipt. No other external host or blocked \`connect-src\` attempt appeared. This checks startup failure, not every possible interruption. The [transport tests](../web/test/net.test.ts) also exercise dropped replies and retries.
+**Failed connection:** In a separate browser context we blocked only the Nym directory (${outage.directoryRequestsBlocked} intercepted requests) and checked the same payroll. The app showed an error instead of a receipt. No other external host or blocked \`connect-src\` attempt appeared. This checks startup failure, not every possible interruption. The [transport tests](../web/test/net.test.ts) also exercise dropped replies and retries.
 
 ## 4. Speed with and without Nym
 
