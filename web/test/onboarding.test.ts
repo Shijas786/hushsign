@@ -7,17 +7,19 @@ import { Home } from '../src/Home';
 import { Dashboard } from '../src/Dashboard';
 import { NewPayment } from '../src/NewPayment';
 import { PrivatePay } from '../src/PrivatePay';
-import type { RoomModel } from '../src/RoomPage';
+import { RoomPage, type RoomModel } from '../src/RoomPage';
+import * as rooms from '../src/useRoom';
 import { lockWallet, protectWallet, savedRooms, saveRoom, unlocked, withdrawals } from '../src/core/local';
 import { newSecret } from '../src/core/seal';
 import { WalletGate } from '../src/WalletGate';
 import { USDT } from '../src/core/safe';
 import { exit, isSetUp, received, setUp, withdraw } from '../src/core/private';
 import { verifyPayment } from '../src/core/verify';
+import { client } from '../src/core/chain';
 
 vi.mock('../src/core/verify', () => ({ verifyPayment: vi.fn() }));
 vi.mock('../src/core/private', () => ({
-  warm: vi.fn(), isSetUp: vi.fn(), setUp: vi.fn(), received: vi.fn(), withdrawalFee: async () => 1n,
+  warm: vi.fn(), isSetUp: vi.fn(), setUp: vi.fn(), received: vi.fn(),
   exit: vi.fn(), withdraw: vi.fn(),
 }));
 
@@ -25,6 +27,7 @@ let root: Root;
 let page: HTMLElement;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.spyOn(client, 'getGasPrice').mockResolvedValue(100000000n);
   lockWallet();
   localStorage.clear();
   page = document.createElement('div');
@@ -34,6 +37,7 @@ afterEach(() => {
   act(() => root.unmount());
   vi.unstubAllGlobals();
   vi.resetAllMocks();
+  vi.restoreAllMocks();
 });
 const click = (selector: string) => act(async () => { page.querySelector<HTMLButtonElement>(selector)!.click(); });
 
@@ -58,7 +62,9 @@ test('requires confirmation of each exit and lists only confirmed links in the d
   });
   await click('[data-note] .action button');
   expect(page.querySelector('dialog')?.textContent).toContain(destination);
-  expect(page.querySelector('dialog')?.textContent).toContain('0.999999999999999999');
+  expect(page.querySelector('dialog .fee')?.textContent).toContain('0.1% plus estimated gas');
+  expect(page.querySelector('dialog .fee b')?.textContent).toBe('0.9989 BNB');
+  expect(page.querySelector('dialog .fee')?.textContent).toContain('0.0011 BNB');
   expect(withdraw).not.toHaveBeenCalled();
   expect(withdrawals()).toHaveLength(0);
   await act(async () => {
@@ -114,9 +120,59 @@ test('requires a wallet before creating a room and offers password setup without
   expect(unlocked()).toBe(true);
 });
 
+test('links to the requested slip, flags failed scans and skips unsynced rooms', async () => {
+  await protectWallet('test password');
+  const secret = newSecret();
+  const safe = `0x${'12'.repeat(20)}` as const;
+  const hash = `0x${'aa'.repeat(32)}` as const;
+  await saveRoom({secret, name:'August', safe});
+  await saveRoom({secret:newSecret(), name:'July', safe, pending:[{kind:'safe', safe}]});
+  await saveRoom({secret:newSecret(), name:'June'});
+  const scan = vi.spyOn(rooms,'checkRoom').mockImplementation(async id => {
+    if (id !== secret) throw new Error('Nym did not connect');
+    return [{hash, nonce:4, currency:'USDT', value:parseEther('5').toString(), signed:1, threshold:2}];
+  });
+  await act(async () => root.render(createElement(Dashboard,{activity:false,lock:vi.fn()})));
+  expect(scan).not.toHaveBeenCalled();
+  await click('.inbox button');
+  expect(scan).toHaveBeenCalledTimes(2);
+  expect(page.querySelector('.sync-issue')?.textContent).toContain('June');
+  const link = page.querySelector('.request');
+  expect(link?.getAttribute('href')).toBe(`#/room/${secret}/${hash}`);
+  expect(link?.textContent).toContain('5 USDT');
+  expect(link?.textContent).toContain('1 of 2 signed');
+});
+
+test('opens the selected slip first and guides the signer through a queued approval', async () => {
+  await protectWallet('test password');
+  const secret = newSecret();
+  const safe = `0x${'12'.repeat(20)}` as const;
+  const owner = `0x${'34'.repeat(20)}` as const;
+  const slips = [0,1].map(nonce => ({
+    hash:`0x${String(nonce).repeat(64)}`, payment:{safe,nonce,to:owner,value:'12'},
+    sigs:[], sent:[], moves:[{kind:'propose',by:owner,seq:nonce}],
+  }));
+  const model = {
+    loaded:true, account:{address:owner}, address:safe, room:{members:[],slips},
+    safe:{owners:[owner],threshold:1,nonce:0,balance:100n},
+  } as unknown as RoomModel;
+  vi.spyOn(rooms,'useRoom').mockReturnValue(model);
+  const render = () => act(async () => root.render(createElement(RoomPage,{secret, selected:slips[1].hash})));
+  await render();
+  expect(page.querySelector('.slip-heading')?.textContent).toContain('0001');
+  expect(page.querySelector('.guide [aria-current]')?.textContent).toContain('Approve');
+  expect(page.querySelector('.guide p')?.textContent).toContain('0001');
+  model.room.slips[1].sigs.push({by:owner,sig:'0xab',at:1});
+  await render();
+  expect(page.querySelector('.guide p')?.textContent).toContain('queued');
+  expect(page.querySelector('.stamp')).toBeNull();
+});
+
 test('does not stamp a payroll when verification is unavailable', async () => {
   vi.mocked(verifyPayment).mockRejectedValueOnce(new Error('Nym did not connect'));
   await act(async () => root.render(createElement(Home)));
+  expect(page.querySelector('.hero a[href="#receipt"]')?.textContent).toContain('Verify a real payroll');
+  expect(verifyPayment).not.toHaveBeenCalled();
   await click('#check-payroll');
   expect(page.querySelector('[role=alert]')?.textContent).toContain('Nym');
   expect(page.querySelector('.stamp')).toBeNull();
@@ -166,13 +222,15 @@ test('keeps a typed destination when refreshing the same unspent note', async ()
   expect(page.querySelector<HTMLInputElement>('.to')?.value).toBe('0xabcd');
 });
 
-test('shares a registered address only and totals unspent notes separately by asset', async () => {
+test('shares a registered address only and separates available amounts, pending approvals and fee limits', async () => {
   await protectWallet('test password');
   vi.mocked(isSetUp).mockRejectedValueOnce(new Error('Nym did not connect')).mockResolvedValue(true);
   vi.mocked(received).mockResolvedValue([
     { label: '0x01', commitment: '0x01', value: parseEther('0.0015'), token: USDT, approved: true },
     { label: '0x02', commitment: '0x02', value: parseEther('0.003'), token: USDT, approved: false },
     { label: '0x03', commitment: '0x03', value: parseEther('0.01'), approved: true },
+    { label: '0x04', commitment: '0x04', value: 1n, approved: true },
+    { label: '0x05', commitment: '0x05', value: parseEther('0.2'), approved: false, approvalUnavailable: true },
   ]);
   await act(async () => root.render(createElement(PrivatePay)));
   await vi.waitFor(() => expect(page.querySelector('[role=alert]')?.textContent).toContain('Nym'));
@@ -180,9 +238,11 @@ test('shares a registered address only and totals unspent notes separately by as
   await click('#check-pay');
   await vi.waitFor(() => expect(page.querySelector('#pay-me + button')).toBeTruthy());
   const balances = page.querySelectorAll('.note-balances div');
-  expect([...balances].map((b) => b.querySelector('h3')?.textContent)).toEqual(['0.01', '0.0045']);
+  expect(client.getGasPrice).toHaveBeenCalledOnce();
+  expect([...balances].map((b) => b.querySelector('h3')?.textContent)).toEqual(['0.01', '0.0015']);
   expect(balances[0].textContent).toContain('BNB');
-  expect(balances[0].textContent).toContain('1 of 1 approved');
+  expect(balances[0].textContent).toContain('Approval unknown · 0.2 BNB');
+  expect(balances[0].textContent).toContain('Check fees below');
   expect(balances[1].textContent).toContain('USDT');
-  expect(balances[1].textContent).toContain('1 of 2 approved');
+  expect(balances[1].textContent).toContain('Pending approval · 0.003 USDT');
 });

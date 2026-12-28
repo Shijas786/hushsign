@@ -11,7 +11,7 @@ import { BATCH, readBatch, readTransfer, safeAbi, safeTypedData, USDT } from '..
 import { newSecret } from '../src/core/seal';
 import { lockWallet, protectWallet, savedRooms, saveRoom } from '../src/core/local';
 import { slipStatus } from '../src/core/room';
-import { useRoom } from '../src/useRoom';
+import { checkRoom, useRoom } from '../src/useRoom';
 
 /** The mailbox: it keeps sealed messages in order and knows nothing about them. */
 const box: { room: string; data: string }[] = [];
@@ -174,10 +174,26 @@ async function team() {
   await until(() => ana.seen.r.room.members.length === 2);
   const safe = await ana.do((r) => r.createSafe(2));
   await until(() => !!ana.seen.r.safe && !!ben.seen.r.safe);
-  return { ana, ben, safe };
+  return { ana, ben, safe, secret };
 }
 const last = (p: { seen: { r: Model } }) => p.seen.r.room.slips.at(-1)!;
 const state = (p: { seen: { r: Model } }) => slipStatus(last(p), p.seen.r.safe!, p.seen.r.room.slips).state;
+
+test('inbox only reads open requests for this owner and checks the saved Safe', async () => {
+  const { ana, ben, safe, secret } = await team();
+  usdt.set(safe, 100n);
+  await ana.do(r => r.propose([{to:person(), value:'23'}], '', undefined, USDT));
+  await ana.do(r => r.sign(last(ana)));
+  const before = box.length;
+  const scan = (address: Address, expected = safe) => ana.do(() => checkRoom(secret, expected, address, new AbortController().signal));
+  expect(await scan(ben.address)).toEqual([{hash:last(ana).hash, nonce:0, currency:'USDT', value:'23', signed:1, threshold:2}]);
+  expect(await scan(ana.address)).toEqual([]);
+  expect(await scan(person())).toEqual([]);
+  await expect(scan(ben.address,person())).rejects.toThrow('Room unavailable');
+  expect(box).toHaveLength(before);
+  await ben.do(r => r.refuse(last(ana)));
+  expect(await scan(ben.address)).toEqual([]);
+});
 
 test('two people open a room, create a Safe and pay a payroll in each currency', async () => {
   const { ana, ben, safe } = await team();

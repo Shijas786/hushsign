@@ -88,6 +88,20 @@ test('the app connects again once Nym is back', async () => {
   expect(net.netState().link).toBe('ready');
 });
 
+test('stopping a scan cancels retries without disconnecting the shared gateway', async () => {
+  const { net, chain } = await load();
+  const stop = new AbortController();
+  service(() => { stop.abort(); return undefined; });
+  expect((await settle(net.mailGet('room', 0, stop.signal))).error?.name).toBe('AbortError');
+  const next = new AbortController();
+  service(() => { next.abort(); return undefined; });
+  expect((await settle(chain.readSafe('0x1111111111111111111111111111111111111111', next.signal))).error).toBeTruthy();
+  service(() => ({items:[]}));
+  expect((await settle(net.mailGet('another', 0))).value?.items).toEqual([]);
+  expect(sent().map(m => m.op)).toEqual(['get','rpc','get']);
+  expect(nym.stops).toBe(0);
+});
+
 test('a lost message is sent again with the same id, so it counts once', async () => {
   let lost = false;
   service(() => (lost ? {} : void (lost = true)));

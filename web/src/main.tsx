@@ -24,7 +24,8 @@ function lock() {
 
 function App() {
   const path = useHash();
-  const secret = path.match(/^\/room\/([\w-]{43})$/)?.[1];
+  const room = path.match(/^\/room\/([\w-]{43})(?:\/(0x[\da-f]{64}))?$/);
+  const secret = room?.[1];
   const { link } = useNet();
   const verify = path.match(/^\/verify(?:\/(0x[\da-fA-F]{64}))?$/);
   const [last, setLast] = useState('');
@@ -38,7 +39,7 @@ function App() {
       void startRoom(path === '/public').catch(() => setProblem('Could not save this room. Check browser storage and reload.'))
         .finally(() => setReady(true));
     } else setReady(true);
-  }} /> : secret ? <RoomPage key={secret} secret={secret} />
+  }} /> : secret ? <RoomPage key={path} secret={secret} selected={room?.[2]} />
     : dashboard || starting ? <Dashboard activity={path === '/withdrawals'} lock={lock} />
     : path === '/routing' ? <Routing /> : path === '/pay' ? <PrivatePay /> : path === '/protect' ? <Protect /> : verify ? <Verify initial={verify[1] || ''} key={path} />
     : path.startsWith('/room/') ? <main className="loader"><h1>Incomplete invitation</h1><p>Ask for the full private link, including the room key.</p></main> : <Home />;

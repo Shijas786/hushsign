@@ -12,39 +12,46 @@ const NAMES: Record<string, string> = {
   pm_isSponsorable: 'Ask MegaFuel to pay the gas', pm_sendRawTransaction: 'Send a gas-free transaction',
 };
 type Queued = { method: string; params: unknown[]; done: (r: RpcResult) => void; fail: (e: unknown) => void };
-let queue: Queued[] = [];
 
 /** Calls made together share one Nym message. */
-function flush() {
+function flush(queue: Queued[], signal?: AbortSignal) {
   while (queue.length) {
     const batch = queue.splice(0, 8);
     const what = NAMES[batch[0].method] ?? 'Ask BNB Chain';
-    askChain(what, batch.map(({ method, params }) => ({ method, params }))).then(
+    askChain(what, batch.map(({ method, params }) => ({ method, params })), signal).then(
       (rs) => batch.forEach((q, i) => q.done(rs[i])),
       (e) => batch.forEach((q) => q.fail(e)),
     );
   }
 }
 
-export async function request({ method, params }: { method: string; params?: unknown[] }) {
-  const r = await new Promise<RpcResult>((done, fail) => {
-    if (!queue.length) setTimeout(flush, 5);
-    queue.push({ method, params: params ?? [], done, fail });
-  });
-  if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
-  return r.result;
+function batchRequests(signal?: AbortSignal) {
+  const queue: Queued[] = [];
+  return async ({ method, params }: { method: string; params?: unknown[] }) => {
+    const r = await new Promise<RpcResult>((done, fail) => {
+      if (!queue.length) setTimeout(() => flush(queue, signal), 5);
+      queue.push({ method, params: params ?? [], done, fail });
+    });
+    if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
+    return r.result;
+  };
 }
 
-export const client = createPublicClient({ chain: bscTestnet, transport: custom({ request }, { retryCount: 0 }) });
+export const request = batchRequests();
+const reader = (request: ReturnType<typeof batchRequests>) =>
+  createPublicClient({ chain: bscTestnet, transport: custom({ request }, { retryCount: 0 }) });
+export const client = reader(request);
 
-export async function readSafe(safe: Address): Promise<SafeState> {
+export async function readSafe(safe: Address, signal?: AbortSignal): Promise<SafeState> {
+  // A stopped inbox scan must never cancel another tab or action's batch.
+  const rpc = signal ? reader(batchRequests(signal)) : client;
   const at = { address: safe, abi: safeAbi } as const;
   const [owners, threshold, nonce, balance, usdt] = await Promise.all([
-    client.readContract({ ...at, functionName: 'getOwners' }),
-    client.readContract({ ...at, functionName: 'getThreshold' }),
-    client.readContract({ ...at, functionName: 'nonce' }),
-    client.getBalance({ address: safe }),
-    client.readContract({ address: USDT, abi: erc20Abi, functionName: 'balanceOf', args: [safe] }),
+    rpc.readContract({ ...at, functionName: 'getOwners' }),
+    rpc.readContract({ ...at, functionName: 'getThreshold' }),
+    rpc.readContract({ ...at, functionName: 'nonce' }),
+    rpc.getBalance({ address: safe }),
+    rpc.readContract({ address: USDT, abi: erc20Abi, functionName: 'balanceOf', args: [safe] }),
   ]);
   return { owners: [...owners], threshold: Number(threshold), nonce: Number(nonce), balance, usdt };
 }

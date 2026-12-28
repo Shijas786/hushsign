@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatEther, isAddress, isAddressEqual, zeroAddress, type Hex } from 'viem';
 import { ArrowUpRight, Check, LockKeyhole, RefreshCw } from 'lucide-react';
 import { me, saveWithdrawal, type Withdrawal } from './core/local';
 import type { Received } from './core/private';
 import { unit } from './core/safe';
-import { tooSmall, USDT_PER_BNB } from './core/pool';
+import { relayFee, relayGasPrice, tooSmall, USDT_PER_BNB } from './core/pool';
+import { client } from './core/chain';
 import { Backup } from './Backup';
 import { Act, Chain, Copy, Modal, Problem, scan, Transit } from './ui';
 import './records.css';
@@ -12,29 +13,52 @@ import './room.css';
 
 const pool = () => import('./core/private');
 
-function Money({note, done, busy, setBusy}: {note: Received; done: (entry: Withdrawal) => Promise<void>; busy: boolean; setBusy: (busy: boolean) => void}) {
+type Quote = {gas: bigint} | {problem: string};
+const feeFor = (note: Received, price?: Quote) =>
+  price && 'gas' in price ? relayFee(note.value, price.gas, note.token) : undefined;
+
+function Balances({notes, price}: {notes: Received[]; price?: Quote}) {
+  return <section className="note-balances" aria-label="Available balances before fees">
+    {['BNB','USDT'].map(coin => {
+      const totals = {available:0n, pending:0n, unknown:0n, unavailable:0n, checking:0n};
+      for (const n of notes.filter(n => unit(n) === coin)) {
+        const fee = feeFor(n, price);
+        if (n.approvalUnavailable) totals.unknown += n.value;
+        else if (!n.approved) totals.pending += n.value;
+        else if (!price) totals.checking += n.value;
+        else if (fee === undefined || tooSmall(n.value, fee)) totals.unavailable += n.value;
+        else totals.available += n.value;
+      }
+      const amount = formatEther(totals.available);
+      return <div key={coin}>
+        <span className="eyebrow">{coin} · Before fees</span>
+        <h3 data-long={amount.length > 8 || undefined}>{amount}</h3>
+        {!!totals.pending && <small>Pending approval · {formatEther(totals.pending)} {coin}</small>}
+        {!!totals.unknown && <small>Approval unknown · {formatEther(totals.unknown)} {coin}</small>}
+        {!!totals.checking && <small>Checking fees · {formatEther(totals.checking)} {coin}</small>}
+        {!!totals.unavailable && <small>Check fees below · {formatEther(totals.unavailable)} {coin}</small>}
+      </div>;
+    })}
+  </section>;
+}
+
+type MoneyProps = {
+  note: Received; done: (entry: Withdrawal) => Promise<void>; busy: boolean; setBusy: (busy: boolean) => void;
+  price?: Quote; refresh: () => void;
+};
+
+function Money({note, done, busy, setBusy, price, refresh}: MoneyProps) {
   const [to, setTo] = useState('');
   const [review, setReview] = useState<'private' | 'exit'>();
-  const request = useRef(0);
-  const [fee, setFee] = useState<bigint>();
-  const [problem, setProblem] = useState('');
+  const fee = feeFor(note, price);
+  const problem = price && 'problem' in price ? price.problem : '';
   const [failure, setFailure] = useState('');
   const account = useMemo(me, []);
-  const quote = async () => {
-    const id = ++request.current;
-    setReview(undefined);
-    setFee(undefined);
-    setProblem('');
-    try {
-      const result = await (await pool()).withdrawalFee(note);
-      if (id === request.current) setFee(result);
-    } catch (e) { if (id === request.current) setProblem((e as Error).message); }
-  };
-  useEffect(() => { if (note.approved) void quote(); }, [note]);
+  const approved = note.approved && !note.approvalUnavailable;
   const small = fee !== undefined && tooSmall(note.value, fee);
   return <article className="paper form" data-note>
     <h3>{formatEther(note.value)} {unit(note)}</h3>
-    {note.approved ? <>
+    {approved ? <>
       <label>Send to<input className="to" disabled={busy} placeholder="0x…" spellCheck={false} value={to} onChange={(e) => setTo(e.target.value.trim())} /></label>
       <p className="hint"><LockKeyhole />Use a new address that has never been linked to you. BNB Chain sees this address and the amount.</p>
       {fee === undefined ? <p className="hint">{problem || 'Checking the relayer’s fee…'}</p> : <dl className="fee">
@@ -43,7 +67,7 @@ function Money({note, done, busy, setBusy}: {note: Received; done: (entry: Withd
       </dl>}
       {note.token && <p className="hint">Gas uses a fixed testnet rate of {USDT_PER_BNB.toString()} USDT per BNB.</p>}
       {small && <Problem message="The fee would take over 90% of this payment. Wait for lower gas or use the public exit." />}
-      {(problem || small) && <button type="button" className="secondary" onClick={quote}>Check the fee again</button>}
+      {(problem || small) && <button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the fee again</button>}
       {failure && <Problem message={failure} />}
       <Act local disabled={busy || fee === undefined || small} busy="Checking address…" run={async () => {
         setFailure('');
@@ -57,7 +81,7 @@ function Money({note, done, busy, setBusy}: {note: Received; done: (entry: Withd
       <button className="secondary" disabled={busy} onClick={() => setReview('exit')}>Review public exit</button>
     </details>
     {review && <Modal title={review === 'exit' ? 'Review public exit' : 'Review withdrawal'} close={() => { if (!busy) setReview(undefined); }} busy={busy}>
-      <div className="form">
+      <div className="form review-payout">
         {review === 'exit' ? <>
           <p>This sends the full note to your current wallet and publicly links it to this deposit. You pay gas in test BNB.</p>
           <code>{account.address}</code>
@@ -69,14 +93,16 @@ function Money({note, done, busy, setBusy}: {note: Received; done: (entry: Withd
           <p>Check every character. The destination and amount will be public. This transfer can’t be reversed.</p>
           <code>{to}</code>
           <dl className="fee">
-            <dt>Relayer fee</dt><dd>{formatEther(fee)} {unit(note)}</dd>
+            <dt>Payment</dt><dd>{formatEther(note.value)} {unit(note)}</dd>
+            <dt>Relayer fee <small>· 0.1% plus estimated gas</small></dt><dd>{formatEther(fee)} {unit(note)}</dd>
             <dt>You receive</dt><dd><b>{formatEther(note.value - fee)} {unit(note)}</b></dd>
           </dl>
           <Act id="withdraw" onBusy={setBusy} disabled={busy} busy="Preparing the withdrawal…" run={async stage => {
             try { await done({tx:await (await pool()).withdraw(account, note, to, fee, stage), kind:'Private withdrawal'}); }
             catch (e) {
               setFailure((e as Error).message);
-              void quote();
+              setReview(undefined);
+              refresh();
             }
           }}>Confirm private withdrawal</Act>
         </>}
@@ -89,6 +115,16 @@ export function PrivatePay() {
   const account = useMemo(me, []);
   const [on, setOn] = useState<boolean>();
   const [notes, setNotes] = useState<Received[]>();
+  const [price, setPrice] = useState<Quote>();
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!notes?.some(n => n.approved && !n.approvalUnavailable)) return;
+    let active = true;
+    client.getGasPrice().then(gas => {
+      if (active) setPrice({gas:relayGasPrice(gas)});
+    }).catch(e => { if (active) setPrice({problem:e.message}); });
+    return () => { active = false; };
+  }, [notes, retry]);
   const [paid, setPaid] = useState<Hex>();
   const [unsaved, setUnsaved] = useState(false);
   const [backup, setBackup] = useState<'save' | 'restore'>();
@@ -126,7 +162,10 @@ export function PrivatePay() {
     }
     const ready = await p.isSetUp(account.address);
     setOn(ready);
-    setNotes(ready ? await p.received(account) : undefined);
+    const found = ready ? await p.received(account) : undefined;
+    setPrice(undefined);
+    setRetry(r => r + 1);
+    setNotes(found);
   };
   return <main className="records private-pay">
     <div className="page-title"><div><Chain /><h1>Private pay</h1>
@@ -153,22 +192,17 @@ export function PrivatePay() {
     </section>
     {paid && <p role="status" id="taken-out"><Check size={16} /> Confirmed. <a target="_blank" rel="noreferrer" href={scan('tx', paid)}>View on BscScan <ArrowUpRight size={15} /></a>
       {unsaved && ' This device couldn’t save your receipt. Keep the transaction link.'}</p>}
-    <div className="row spread"><h2>Notes</h2><a href="#/withdrawals">Withdrawals <ArrowUpRight size={15}/></a></div>
+    {on && <div className="row spread payout-heading"><h2>Available to withdraw</h2><a href="#/withdrawals">Withdrawals <ArrowUpRight size={15}/></a></div>}
+    {notes && <Balances notes={notes} price={price}/>}
     {notes && !notes.length && <p id="no-notes">No unspent notes for this wallet. After your team sends payroll, allow time for confirmation, then check again.</p>}
-    {!!notes?.length && <section className="note-balances" aria-label="Unspent notes before fees">
-      {['BNB', 'USDT'].map((coin) => {
-        const group = notes.filter((n) => unit(n) === coin);
-        return !!group.length && <div key={coin}>
-          <span className="eyebrow">Before fees · {coin}</span>
-          <h3>{formatEther(group.reduce((sum, n) => sum + n.value, 0n))}</h3>
-          <small>{group.some((n) => n.approvalUnavailable) ? 'Approval status unavailable' : `${group.filter((n) => n.approved).length} of ${group.length} approved`}</small>
-        </div>;
-      })}
-    </section>}
-    {notes?.map((n) => <Money key={n.commitment} note={n} busy={busy} setBusy={setBusy} done={async entry => {
+    {notes?.map((n) => <Money key={n.commitment} note={n} price={price} refresh={() => {
+      setPrice(undefined);
+      setRetry(r => r + 1);
+    }} busy={busy} setBusy={setBusy} done={async entry => {
       setPaid(entry.tx);
       setUnsaved(false);
       await saveWithdrawal(entry).catch(() => setUnsaved(true));
+      setPrice(undefined);
       setNotes(all => all?.filter(x => x.commitment !== n.commitment));
     }} />)}
   </main>;

@@ -90,9 +90,27 @@
 .private-pay #taken-out { color:var(--green); margin:20px 0 }
 .wallet-tools { flex-wrap:wrap; justify-content:center }
 .wallet-tools button { padding:8px 14px; font-size:14px; min-height:42px }
-.note-balances { display:flex; flex-wrap:wrap; gap:16px; margin:28px 0 }
-.note-balances div { flex:1 1 200px; min-width:0; border-top:2px solid var(--green); padding-top:14px }
-.note-balances h3 { margin-top:6px; font-size:38px }
+.payout-heading { flex-wrap:wrap; margin-top:36px }
+.payout-heading a { display:flex; gap:6px; align-items:center; font-size:14px; font-weight:600 }
+.note-balances { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:20px 0 28px; background:#e9eee2; border-top:2px solid var(--green); padding:20px 0 }
+.note-balances div { padding:0 clamp(14px,3vw,24px); overflow-wrap:anywhere }
+.note-balances div+div { border-left:1px solid var(--line) }
+.note-balances h3 { margin-top:10px; font-size:clamp(30px,6vw,42px); color:var(--green) }
+.note-balances small { display:block; margin-top:6px; color:#65573c }
+.review-payout code { padding:12px; background:#f3f0e6; border-radius:6px }
+.review-payout .fee { row-gap:12px }
+.review-payout .fee > :nth-last-child(-n+2) { border-top:1px dashed var(--line); padding-top:12px; color:var(--green) }
+.review-payout .fee b { color:var(--green) }
+@media(max-width:640px) {
+  .note-balances .eyebrow { font-size:10px; letter-spacing:.02em }
+  .note-balances:has(h3[data-long]) { grid-template-columns:1fr; gap:18px }
+  .note-balances:has(h3[data-long]) div+div { border-left:0 }
+  dialog:has(.review-payout) { width:100%; max-width:none; margin:auto 0 0; border-radius:20px 20px 0 0; padding-bottom:calc(20px + env(safe-area-inset-bottom)); animation:slide-up .25s ease-out }
+  .review-payout { gap:16px }
+  .review-payout button,.private-pay [data-note] .action button { min-height:54px }
+  .review-payout .action { position:sticky; bottom:0; background:var(--paper) }
+}
+@keyframes slide-up { from { transform:translateY(28px); opacity:0 } }
 @media(max-width:480px) {
   .fee { grid-template-columns:1fr minmax(0,1.2fr) }
   .fee dt small { display:block }
