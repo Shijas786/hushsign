@@ -1,15 +1,36 @@
 import { useState } from 'react';
 import { ArrowUpRight, Check, Fingerprint, Globe, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { formatEther, type Hex } from 'viem';
-import { exitIp, homeIp, tryBypass, type Call } from './core/net';
+import { compareIps, tryBypass, type Call } from './core/net';
 import { unit } from './core/safe';
 import { verifyPayment, type Proof } from './core/verify';
 import { Act, Chain, Copy, Payees, scan, useNet } from './ui';
 import './records.css';
 
+export const payroll = '0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864';
+
 function duration(ms?: number) {
   if (ms === undefined) return 'In flight';
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`;
+}
+
+export function VerificationRoute({proof}: {proof: Proof}) {
+  const reads = proof.batches.reduce((n, batch) => n + batch.count, 0);
+  return <section className="verification-route" aria-label="Verification route">
+    <div className="row spread">
+      <b><ShieldCheck size={18}/>Verified via Nym</b>
+      <span className="eyebrow">{reads} chain reads</span>
+    </div>
+    <ol>{proof.batches.map(({what, ms}, i) =>
+      <li key={i}><span>{what}</span><code>{duration(ms)}</code></li>)}</ol>
+    <p>Block {proof.block.toString()} · Timings include connection and retries. Your browser checked the signatures locally.</p>
+    <details>
+      <summary>What did Nym protect?</summary>
+      <p>This tab sent these reads through Nym, not directly to a chain node. The relay sees the queries, not your IP. The site and Nym gateway still see your IP.</p>
+      <p>This measures your verification, not how the original payment was sent.</p>
+      <a href="#/routing">Inspect requests and compare IPs →</a>
+    </details>
+  </section>;
 }
 
 function Log({calls}: {calls: Call[]}) {
@@ -34,7 +55,7 @@ function Log({calls}: {calls: Call[]}) {
 }
 
 export function Routing() {
-  const [ips, setIps] = useState<{ you: string; chain: string }>();
+  const [ips, setIps] = useState<Awaited<ReturnType<typeof compareIps>>>();
   const [bypass, setBypass] = useState<{ blocked: boolean; host: string }>();
   const {calls} = useNet();
   const latest = [...calls].reverse();
@@ -50,15 +71,16 @@ export function Routing() {
     <div className="tests">
       <section>
         <h3><Globe />IP visibility</h3>
-        <p>Compare the IP this site sees with the service’s outbound IP, measured via ipify.</p>
+        <p>Check your IP here and the relay’s IP through Nym. Both checks run only on request, without wallet data.</p>
         <Act secondary id="ips" busy="Asking through Nym…" run={async () => {
           setIps(undefined);
-          const [you, chain] = await Promise.all([homeIp(), exitIp()]);
-          if (!you || !chain) throw new Error('Both addresses are needed to compare IPs.');
-          setIps({ you, chain });
+          setIps(await compareIps());
         }}>Compare IPs</Act>
-        {ips && <div className="result" id="ip-result" role="status">This site: <code>{ips.you}</code><br/>Relay: <code>{ips.chain}</code>
-          <p>{ips.you === ips.chain ? 'These match. Your IP is not hidden.' : 'These IP addresses differ.'}</p></div>}
+        {ips && <div className="result" id="ip-result" role="status" data-same-echo={ips.sameEcho}>
+          Direct: <code>{ips.you}</code><br/>Via Nym and relay: <code>{ips.chain}</code>
+          <p>{!ips.sameEcho ? 'Different echo hosts. Use hushsign.vercel.app to compare at the same endpoint.'
+            : ips.you === ips.chain ? 'The echo saw the same IP both times.'
+            : 'The same IP check saw two different addresses. This measures relay egress, not an RPC provider’s logs.'}</p></div>}
       </section>
       <section>
         <h3><ShieldCheck />Bypass test</h3>
@@ -77,6 +99,8 @@ export function Routing() {
       {timings.map((t) => <div key={t.what}><b>{duration(t.ms)}</b>{t.what}</div>)}
     </section>}
     <Log calls={latest} />
+    <p className="route-links"><a href={`#/verify/${payroll}`}>Check a signed payroll</a>
+      <a href="https://github.com/Shijas786/hushsign/blob/main/docs/ROUTING-REPORT.md" target="_blank" rel="noreferrer">Direct vs Nym measurements <ArrowUpRight size={15}/></a></p>
   </main>;
 }
 
@@ -94,6 +118,7 @@ function Receipt({proof, tx}: {proof: Proof; tx: string}) {
     <div className="tear"/>
     <b>{proof.signers.length} valid signatures</b> · {proof.threshold} of {proof.owners.length} required
     {proof.signers.map((a) => <div className="row signer" key={a}><Check size={16}/><code>{a}</code></div>)}
+    <VerificationRoute proof={proof}/>
   </section>;
 }
 
@@ -120,6 +145,7 @@ export function Verify({initial}: {initial: string}) {
         <Fingerprint size={50} strokeWidth={1.2} />
         <h2>Payment record</h2>
         <p>Check the amount and approvals. Public slips show recipients. Private slips show pool deposits instead.</p>
+        {!tx && <button className="secondary" onClick={() => setTx(payroll)}>Load a signed USDT payroll</button>}
       </div>}
     </div>
   </main>;

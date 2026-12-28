@@ -36,6 +36,18 @@
 .receipt dt { color:var(--mute); margin-top:12px }
 .receipt dd { display:flex; align-items:center; gap:5px; margin:0 }
 .signer { margin-top:14px }
+.blank button { margin-top:22px }
+.route-links { display:flex; flex-wrap:wrap; justify-content:space-between; gap:14px; margin:22px 0; font-size:15px }
+.route-links a,.verification-route a { text-decoration:underline; text-underline-offset:4px }
+.verification-route { margin-top:24px; border-top:1px dashed var(--line); padding-top:20px; font-size:14px; text-align:left }
+.verification-route .row { flex-wrap:wrap; gap:6px; color:var(--green) }
+.verification-route b { display:flex; align-items:center; gap:7px; font-weight:650 }
+.verification-route ol { list-style:none; margin:12px 0; padding:0 }
+.verification-route li { display:flex; align-items:baseline; gap:8px; padding:3px 0 }
+.verification-route li:before { content:''; flex:1; order:1; border-bottom:1px dotted var(--line) }
+.verification-route code { order:2; white-space:nowrap; font-size:12px }
+.verification-route p { margin:8px 0; font-size:13px; color:var(--mute) }
+.verification-route summary { cursor:pointer; font-weight:600; color:var(--green); padding:6px 0 }
 @media(max-width:800px) {
   .tests,.verify { grid-template-columns:minmax(0,1fr); gap:26px }
   .tests section { padding:0 }

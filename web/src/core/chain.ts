@@ -12,24 +12,30 @@ const NAMES: Record<string, string> = {
   pm_isSponsorable: 'Ask MegaFuel to pay the gas', pm_sendRawTransaction: 'Send a gas-free transaction',
 };
 type Queued = { method: string; params: unknown[]; done: (r: RpcResult) => void; fail: (e: unknown) => void };
+export type ReadBatch = { what: string; count: number; ms: number };
+type Trace = { what: string; batches: ReadBatch[] };
 
 /** Calls made together share one Nym message. */
-function flush(queue: Queued[], signal?: AbortSignal) {
+function flush(queue: Queued[], signal?: AbortSignal, trace?: Trace) {
   while (queue.length) {
     const batch = queue.splice(0, 8);
-    const what = NAMES[batch[0].method] ?? 'Ask BNB Chain';
+    const what = trace?.what ?? NAMES[batch[0].method] ?? 'Ask BNB Chain';
+    const start = performance.now();
     askChain(what, batch.map(({ method, params }) => ({ method, params })), signal).then(
-      (rs) => batch.forEach((q, i) => q.done(rs[i])),
+      (rs) => {
+        trace?.batches.push({ what, count: batch.length, ms: Math.round(performance.now() - start) });
+        batch.forEach((q, i) => q.done(rs[i]));
+      },
       (e) => batch.forEach((q) => q.fail(e)),
     );
   }
 }
 
-function batchRequests(signal?: AbortSignal) {
+function batchRequests(signal?: AbortSignal, trace?: Trace) {
   const queue: Queued[] = [];
   return async ({ method, params }: { method: string; params?: unknown[] }) => {
     const r = await new Promise<RpcResult>((done, fail) => {
-      if (!queue.length) setTimeout(() => flush(queue, signal), 5);
+      if (!queue.length) setTimeout(() => flush(queue, signal, trace), 5);
       queue.push({ method, params: params ?? [], done, fail });
     });
     if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
@@ -41,6 +47,8 @@ export const request = batchRequests();
 const reader = (request: ReturnType<typeof batchRequests>) =>
   createPublicClient({ chain: bscTestnet, transport: custom({ request }, { retryCount: 0 }) });
 export const client = reader(request);
+/** Separate queues keep unrelated room polls out of a receipt's measurements. */
+export const receiptReader = (what: string, batches: ReadBatch[]) => reader(batchRequests(undefined, {what, batches}));
 
 export async function readSafe(safe: Address, signal?: AbortSignal): Promise<SafeState> {
   // A stopped inbox scan must never cancel another tab or action's batch.

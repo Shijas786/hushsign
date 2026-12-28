@@ -88,6 +88,35 @@ test('the app connects again once Nym is back', async () => {
   expect(net.netState().link).toBe('ready');
 });
 
+test('receipt timings exclude unrelated requests and keep no call parameters', async () => {
+  const { chain } = await load();
+  service(m => ({results:m.calls.map(() => ({ result:'0x1' }))}));
+  const batches: import('../src/core/chain').ReadBatch[] = [];
+  const rpc = chain.receiptReader('Payment and receipt',batches);
+  const address = '0x1111111111111111111111111111111111111111';
+  const {error} = await settle(Promise.all([
+    rpc.getBalance({address}), rpc.getCode({address}), chain.client.getBalance({address}),
+  ]));
+  expect(error).toBeUndefined();
+  expect(sent()).toHaveLength(2);
+  expect(batches).toEqual([{ what:'Payment and receipt', count:2, ms:expect.any(Number) }]);
+});
+
+test('only labels an IP comparison as same-echo when both URLs agree', async () => {
+  const {net} = await load();
+  vi.stubGlobal('location', {origin:'https://hushsign.vercel.app',host:'hushsign.vercel.app'});
+  const echo = vi.fn(async () => Response.json({ip:'192.0.2.1'}));
+  vi.stubGlobal('fetch', echo);
+  service(() => ({ip:'192.0.2.2',echo:'https://hushsign.vercel.app/api/ip'}));
+  expect((await settle(net.compareIps())).value).toEqual({you:'192.0.2.1',chain:'192.0.2.2',sameEcho:true});
+  expect(echo).toHaveBeenCalledWith('/api/ip',expect.objectContaining({cache:'no-store'}));
+  expect(sent().map(m => m.op)).toEqual(['exit']);
+  service(() => ({ip:'192.0.2.2',echo:'https://other.example/api/ip'}));
+  expect((await settle(net.compareIps())).value?.sameEcho).toBe(false);
+  service(() => ({ip:'192.0.2.2'}));
+  expect((await settle(net.compareIps())).error?.message).toContain('echo service');
+});
+
 test('stopping a scan cancels retries without disconnecting the shared gateway', async () => {
   const { net, chain } = await load();
   const stop = new AbortController();

@@ -101,17 +101,15 @@ impl Relay {
         Ok(Self { http, nodes, fuel })
     }
 
-    /// The address BNB Chain nodes see for every relayed call.
+    /// Use the same IP echo as the browser. Never forward the caller's headers or data.
+    pub const ECHO: &'static str = "https://hushsign.vercel.app/api/ip";
+
     pub async fn exit_ip(&self) -> Result<String> {
-        let ip = self
-            .http
-            .get("https://api.ipify.org")
-            .send()
-            .await?
-            .error_for_status()?
-            .text()
-            .await?;
-        Ok(ip.trim().parse::<std::net::IpAddr>()?.to_string())
+        let response = self.http.get(Self::ECHO).send().await?.error_for_status()?;
+        ensure!(response.url().as_str() == Self::ECHO, "IP check redirected");
+        let response = response.json::<Value>().await?;
+        let ip = response["ip"].as_str().unwrap_or_default();
+        Ok(ip.parse::<std::net::IpAddr>()?.to_string())
     }
 
     async fn sponsor(&self, call: &Value) -> Value {

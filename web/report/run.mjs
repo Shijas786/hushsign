@@ -1,20 +1,24 @@
 // Writes docs/ROUTING-REPORT.md from one real run. Needs Chrome (or its path in CHROME), and VITE_MAILBOX in .env.local.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
 const SITE = 'https://hushsign.vercel.app';
 const SAFE = '0x3C1B23D119F43F0199f78C4c99291768DDD0eC1A';
-const TX = '0x206bb622ec2dff6202b65751030355ceb1e78efa1688d6dee5c82328fa0f28d3';
+const TX = '0x234a6f594e9f50f259849193ea924bbef829d2b175354d6dfc04dabab5f91864';
 const ROUNDS = 10;
 
-const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
+const browser = process.env.CHROME_CDP ? await chromium.connectOverCDP(process.env.CHROME_CDP)
+  : await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
 
 // 1. The live site: every host it contacts, both IP addresses and the bypass test.
 const live = await browser.newPage();
 const hosts = {};
+const sockets = new Set();
 const seen = (url) => {
   const { protocol, host } = new URL(url);
+  if (protocol === 'wss:') sockets.add(host);
   if (host && protocol !== 'blob:' && protocol !== 'data:') hosts[host] = (hosts[host] ?? 0) + 1;
 };
 const context = live.context();
@@ -23,25 +27,39 @@ live.on('websocket', (w) => seen(w.url()));
 await live.goto(`${SITE}/#/verify/${TX}`);
 await live.click('#check');
 await live.waitForSelector('#proof', { timeout: 120_000 });
+const verification = await live.locator('#proof .verification-route li').evaluateAll(rows =>
+  rows.map(row => [...row.children].map(child => child.textContent).join(': ')));
+if (!verification.length || await live.locator('#proof .signer').count() !== 2 ||
+    await live.locator('#proof .payees li').count() !== 2) throw new Error('Missing payroll evidence.');
 await live.goto(`${SITE}/#/routing`);
 await live.click('#ips');
 await live.waitForSelector('#ip-result', { timeout: 60_000 });
 const [you, chain] = await live.locator('#ip-result code').allInnerTexts();
+if (!isIP(you) || !isIP(chain) || await live.getAttribute('#ip-result','data-same-echo') !== 'true') {
+  throw new Error('Need two valid IPs from the same echo service.');
+}
+const different = you !== chain;
 const normal = { ...hosts };
 await live.click('#bypass');
 const bypass = (await live.locator('#bypass-result').innerText()).trim();
+if (!bypass.startsWith('Browser blocked')) throw new Error(bypass);
 const log = await live.locator('#report li').allInnerTexts();
 await live.close();
 
 // 2. Speed: the same code and calls, through Nym and directly, from one browser.
-const server = await createServer({ server: { port: 4199 } });
+const server = await createServer({ server: { host: '127.0.0.1', port: 4199 } });
 await server.listen();
 const page = await browser.newPage();
-await page.goto('http://localhost:4199/report/');
+await page.goto(`${server.resolvedUrls.local[0]}report/`);
 await page.waitForFunction(() => 'measure' in window);
-const samples = await page.evaluate(([safe, tx, n]) => window.measure(safe, tx, n), [SAFE, TX, ROUNDS]);
-await browser.close();
-await server.close();
+let samples;
+try {
+  samples = await page.evaluate(([safe, tx, n]) => window.measure(safe, tx, n), [SAFE, TX, ROUNDS]);
+} finally {
+  await page.close();
+  await browser.close();
+  await server.close();
+}
 
 const stats = (flow, route) => {
   const ms = samples.filter((s) => s.flow === flow && s.route === route).map((s) => s.ms).sort((a, b) => a - b);
@@ -51,11 +69,15 @@ const stats = (flow, route) => {
 };
 const flows = [...new Set(samples.map((s) => s.flow))];
 const date = new Date().toISOString().slice(0, 10);
-const hide = (ip) => ip.replace(/[^.:]+$/, 'x');
+const hide = (ip) => isIP(ip) === 4 ? ip.replace(/\d+$/, 'x') : 'IPv6 (redacted)';
 const purpose = (h) => h === new URL(SITE).host ? 'Loads the page, and tells you your own IP when you ask'
-  : h === 'validator.nymtech.net' ? 'Nym’s public directory of gateways' : 'Nym entry gateway. Carries encrypted packets';
+  : h === 'validator.nymtech.net' ? 'Nym’s public directory of gateways'
+  : sockets.has(h) ? 'WebSocket used during Nym verification' : 'Unclassified';
+if (!sockets.size || Object.keys(normal).some(h => purpose(h) === 'Unclassified')) throw new Error('Review the observed hosts.');
 
-writeFileSync('../docs/routing-report.json', `${JSON.stringify({ date, site: SITE, hosts: normal, you: hide(you), chain, bypass, samples }, null, 2)}\n`);
+const echo = `${SITE}/api/ip`;
+const evidence = { date, site: SITE, tx: TX, verification, hosts: normal, echo, you: hide(you), chain: hide(chain), different, bypass, samples };
+writeFileSync('../docs/routing-report.json', `${JSON.stringify(evidence, null, 2)}\n`);
 const report = '../docs/ROUTING-REPORT.md';
 const privateRun = readFileSync(report, 'utf8').split('## 5. Private payroll over Nym')[1];
 if (!privateRun) throw new Error('Missing private payroll evidence.');
@@ -65,22 +87,33 @@ Written by \`npm run report\` on ${date}. Raw data: [routing-report.json](routin
 
 ## 1. Every connection the browser opened
 
-One visit to [the live site](${SITE}) that verified a payment and compared IP addresses.
+One visit to [verify a USDT payroll](${SITE}/#/verify/${TX}) and compare IPs. Two signatures, two deposits. Receipt check: ${verification.join('; ')}. These are the verification reads, not a record of how the original payroll was sent.
 
 | Host | Requests | Why |
 |---|---|---|
 ${Object.entries(normal).map(([h, n]) => `| \`${h}\` | ${n} | ${purpose(h)} |`).join('\n')}
 
-These three kinds of host see your IP. No BNB Chain node is in the list: those calls travel inside the Nym packets to the Hushsign service, which passes them on.
+These hosts see your IP. The table counts requests and WebSocket openings observed by Playwright before the bypass test, not packets. The [browser transport](../web/src/core/net.ts) and [relay](../mailbox/src/relay.rs) handle these flows:
+
+| Flow | Route | Reason |
+|---|---|---|
+| Room reads, encrypted messages, signer invitations | Nym | The mailbox has no browser HTTP endpoint. The optional automated signer receives its room key. |
+| Safe, balances, receipts, registration, transaction submission, sponsorship | Nym | RPC batches and signed transactions go to the mailbox. |
+| Pool history, approvals, withdrawal proofs and status | Nym | Common index pages are filtered locally; the relay submits withdrawals. |
+| Website, scripts, fonts and proving files | Direct to site | Public assets bootstrap the app and prover. File timing can reveal activity. |
+| Directory and gateway connection | Direct to Nym | Required to join the mixnet. Gateway sockets carry encrypted traffic. |
+| IP comparison and bypass test | Explicit checks only | One direct IP lookup and one via Nym. The empty direct RPC probe should be blocked. |
+| Explorer, faucet and source links | Direct on navigation | External websites, not background requests. |
+| Service to BSC nodes, MegaFuel and IP echo | Direct from service | These see service egress. The service can link queries by Nym return address. |
 
 ## 2. Comparing browser and service egress
 
 | | Address |
 |---|---|
-| This browser | \`${hide(you)}\` |
-| Service egress, measured via ipify | \`${chain}\` |
+| Browser → echo | \`${hide(you)}\` |
+| Browser → Nym → service → echo | \`${hide(chain)}\` |
 
-The service receives calls from a Nym address. This compares the site host's view of the browser to an outbound IP check from the service; it is not an RPC provider's access log.
+The [same endpoint](${echo}) saw **${different ? 'different addresses' : 'the same address'}** before redaction. This compares egress, not an RPC provider's access log. Repeat with **Compare IPs** in [Routing report](${SITE}/#/routing).
 
 ## 3. Trying to skip Nym
 
@@ -88,13 +121,13 @@ The page tried to call a BNB Chain node directly. Result: **${bypass}** The site
 
 ## 4. Speed with and without Nym
 
-${ROUNDS} rounds from one browser, taking turns. Both routes made the same calls. The direct route used one public node, which the service also tries first.
+${ROUNDS} rounds after Nym connection, alternating which route runs first. The [local benchmark](../web/report/page.ts) sends the same read-only calls both ways, rejecting RPC errors and missing results. Only this separate benchmark contacts PublicNode directly; the service can use another provider. Times include retries. Run \`npm run report\` in \`web\` with Chrome and a configured mailbox.
 
 | What | Nym, median | Nym, slowest | Direct, median | Direct, slowest |
 |---|---|---|---|---|
 ${flows.map((f) => `| ${f} | ${stats(f, 'nym').join(' | ')} | ${stats(f, 'direct').join(' | ')} |`).join('\n')}
 
-A sealed message has no direct route to compare: the mailbox can only be reached through Nym.
+A sealed-message write uses a random 400-byte payload in a fresh room. The mailbox has no direct route to compare.
 
 ## 5. Private payroll over Nym${privateRun}`);
 console.log(log.length, 'log lines.', bypass);

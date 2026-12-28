@@ -139,7 +139,7 @@ async fn main() -> Result<()> {
                                     Request::Rpc { calls } => relay.run(calls).await.map(|r| json!({ "results": r })),
                                     Request::Relay { id, data } => relay.withdrawal(&database, &id, &data).await
                                         .map(|(state, tx)| json!({ "state": state, "tx": tx })),
-                                    _ => relay.exit_ip().await.map(|ip| json!({ "ip": ip })),
+                                    _ => relay.exit_ip().await.map(|ip| json!({ "ip": ip, "echo": Relay::ECHO })),
                                 };
                                 let _ = sender.send_message(to, reply(&req, result), Default::default()).await;
                             });
