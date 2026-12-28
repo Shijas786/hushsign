@@ -1,7 +1,7 @@
 import { createPublicClient, custom, erc20Abi, keccak256, size, toHex, type Address, type Hex, type TransactionReceipt } from 'viem';
 import { bscTestnet } from 'viem/chains';
 import type { PrivateKeyAccount } from 'viem/accounts';
-import { askChain, type RpcResult } from './net';
+import { askChain, type Ask, type RpcResult } from './net';
 import { safeAbi, USDT } from './safe';
 import { relayGasPrice } from './pool';
 import type { SafeState } from './room';
@@ -16,12 +16,12 @@ export type ReadBatch = { what: string; count: number; ms: number };
 type Trace = { what: string; batches: ReadBatch[] };
 
 /** Calls made together share one Nym message. */
-function flush(queue: Queued[], signal?: AbortSignal, trace?: Trace) {
+function flush(queue: Queued[], signal?: AbortSignal, trace?: Trace, via?: Ask) {
   while (queue.length) {
     const batch = queue.splice(0, 8);
     const what = trace?.what ?? NAMES[batch[0].method] ?? 'Ask BNB Chain';
     const start = performance.now();
-    askChain(what, batch.map(({ method, params }) => ({ method, params })), signal).then(
+    askChain(what, batch.map(({ method, params }) => ({ method, params })), signal, via).then(
       (rs) => {
         trace?.batches.push({ what, count: batch.length, ms: Math.round(performance.now() - start) });
         batch.forEach((q, i) => q.done(rs[i]));
@@ -31,11 +31,11 @@ function flush(queue: Queued[], signal?: AbortSignal, trace?: Trace) {
   }
 }
 
-function batchRequests(signal?: AbortSignal, trace?: Trace) {
+function batchRequests(signal?: AbortSignal, trace?: Trace, via?: Ask) {
   const queue: Queued[] = [];
   return async ({ method, params }: { method: string; params?: unknown[] }) => {
     const r = await new Promise<RpcResult>((done, fail) => {
-      if (!queue.length) setTimeout(() => flush(queue, signal, trace), 5);
+      if (!queue.length) setTimeout(() => flush(queue, signal, trace, via), 5);
       queue.push({ method, params: params ?? [], done, fail });
     });
     if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code });
@@ -47,6 +47,8 @@ export const request = batchRequests();
 const reader = (request: ReturnType<typeof batchRequests>) =>
   createPublicClient({ chain: bscTestnet, transport: custom({ request }, { retryCount: 0 }) });
 export const client = reader(request);
+/** Reads through another Nym identity. */
+export const clientVia = (via: Ask) => reader(batchRequests(undefined, undefined, via));
 /** Separate queues keep unrelated room polls out of a receipt's measurements. */
 export const receiptReader = (what: string, batches: ReadBatch[]) => reader(batchRequests(undefined, {what, batches}));
 

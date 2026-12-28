@@ -43,6 +43,8 @@ flowchart LR
 
 Compare [direct and Nym timings](docs/ROUTING-REPORT.md#4-speed-with-and-without-nym) for common chain reads. Syncing pool history, proving, gateway changes and chain confirmation take longer. If Nym drops, sending stops. It never switches to a direct connection.
 
+The browser may connect only to Nym's directory and the entry gateways in [`gateways.ts`](web/src/core/gateways.ts), each run by a different operator. If one is down, the app tries another. A private withdrawal is sent, and its receipt read, from a new Nym address. Notes are looked up in the browser from the pool's public records, so the service is never asked about one note.
+
 ## Parts
 
 | Folder | What it does |
@@ -112,7 +114,7 @@ To do this, the page gives our signer that room's key, so our service can read t
 | BNB Chain | No | Yes | No |
 | Others in the room | No | Yes | Yes |
 
-The website host sees requests for the page and public proving files; Nym's directory and entry gateway see your IP during connection. The service can see addresses queried for setup, amounts, timing and withdrawal requests. Room members know the intended payees. The Safe, its balance, owners, signers and each deposit amount are public. Public payments show recipients too. Withdrawals show their destination, amount, relayer and time. **This testnet pool is small:** matching deposits to withdrawals by time and amount may be easy. See [What we protect](https://hushsign.vercel.app/#/protect).
+The website host sees requests for the page and public proving files; Nym's directory and entry gateway see your IP during connection. The service can see addresses queried for setup, amounts, timing and withdrawal requests. It can link requests that share a Nym address. A withdrawal has its own, but close timing can still suggest who made it. Room members know the intended payees. The Safe, its balance, owners, signers and each deposit amount are public. Public payments show recipients too. Withdrawals show their destination, amount, relayer and time. **This testnet pool is small:** matching deposits to withdrawals by time and amount may be easy. See [What we protect](https://hushsign.vercel.app/#/protect).
 
 ## Built with BNB Chain
 
