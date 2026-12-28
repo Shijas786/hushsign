@@ -41,14 +41,14 @@ export function Journey({plan, marks, outcome}: {plan: Step[]; marks: Mark[]; ou
       </li>
       {rows.map(({step, i, mark}) => {
         const last = i === at?.step;
-        const state = !mark ? 'next' : mark.to && !(last && outcome === 'failed') ? 'done' : outcome === 'failed' ? 'failed' : 'now';
+        const state = !mark || !ready ? 'next' : mark.to && !(last && outcome === 'failed') ? 'done' : outcome === 'failed' ? 'failed' : 'now';
         const slow = state === 'now' && ready && now - mark!.from > 30_000;
         return <li key={step.doing} data-state={state}>
           <i>{state === 'done' ? outcome === 'done' && last ? <img src={wax} alt="" /> : <Check /> : state === 'failed' ? <X /> : state === 'now' ? <Mail /> : null}</i>
           <div><b>{state === 'done' ? step.done : step.doing}</b>
             {state === 'now' && <small>{slow ? 'Taking longer than usual. Still trying through Nym.' : mark!.tx ? 'Sent. Waiting for BNB Chain to confirm it.' : mark!.detail ?? (step.usual && `Usually ${step.usual}`)}</small>}
             {mark?.tx && <a target="_blank" rel="noreferrer" href={scan('tx', mark.tx)}>View transaction <ArrowUpRight size={13}/></a>}</div>
-          {mark && <time aria-hidden={state === 'now'}>{seconds((mark.to ?? now) - mark.from)}</time>}
+          {mark && ready && <time aria-hidden={state === 'now'}>{seconds((mark.to ?? now) - mark.from)}</time>}
         </li>;
       })}
     </ol>

@@ -282,7 +282,9 @@ export async function withdraw(me: PrivateKeyAccount, note: Received, to: Addres
   if (isAddressEqual(to, zeroAddress) || isAddressEqual(to, me.address)) throw new Error('Use a new destination address.');
   if (tooSmall(note.value, fee)) throw new Error('The fee would take too much of this payment.');
   stage?.(STEPS.pool.doing);
-  const own = newLine();
+  let retryingOwn = false;
+  let relaying = false;
+  const own = newLine((v) => { if (v === 'failed') retryingOwn = true; if (v === 'connecting' && retryingOwn && relaying) stage?.('That gateway didn’t answer. Trying another.'); });
   // Connects while the proof is made. A failure here is retried when the withdrawal is sent.
   own.open().catch(() => {});
   try {
@@ -294,7 +296,9 @@ export async function withdraw(me: PrivateKeyAccount, note: Received, to: Addres
       recipientAddress: to, processorAddress: RELAY,
     } as never).catch(spentElsewhere);
     const data: Hex = `${RELAY_CALL}${(transactTx as { data: Hex }).data.slice(10)}`;
+    relaying = true;
     stage?.(STEPS.relay.doing);
+    if (retryingOwn) stage?.('That gateway didn’t answer. Trying another.');
     const tx = await submitWithdrawal(data, own.ask, () => stage?.(STEPS.confirm.doing));
     taken.add(note.commitment);
     return tx;

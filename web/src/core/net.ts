@@ -205,7 +205,7 @@ const main = line('The first hop into Nym has to be direct.', setLink);
 const { ask } = main;
 
 /** A separate Nym identity, so our service cannot match its messages to the rest of this visit by return address. */
-export const newLine = () => line('A new Nym identity for one withdrawal. The first hop has to be direct.', () => {});
+export const newLine = (onStatus?: (v: Link) => void) => line('A new Nym identity for one withdrawal. The first hop has to be direct.', onStatus ?? (() => {}));
 
 export const mailPut = (room: string, data: string) =>
   ask('Leave a sealed message', { op: 'put', room, id: randomHex(16), data });

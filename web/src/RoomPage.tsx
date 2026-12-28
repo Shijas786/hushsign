@@ -216,11 +216,12 @@ export function RoomPage({secret, selected}: {secret: string; selected?: string}
   const r = useRoom(secret);
   useAlerts(r);
   const [modal, setModal] = useState<'invite' | 'payment' | 'backup'>();
+  const [modalBusy, setModalBusy] = useState(false);
   const [ledger, setLedger] = useState(0);
   const [saveProblem, setSaveProblem] = useState('');
   const saved = savedRooms().find((item) => item.secret === secret);
   const trial = saved?.trial;
-  const close = () => setModal(undefined);
+  const close = () => { if (!modalBusy) setModal(undefined); };
   const mine = r.room.members.some((m) => m.address === r.account.address);
   const owner = r.safe?.owners.some((a) => isAddressEqual(a, r.account.address));
   useEffect(() => {
@@ -294,8 +295,8 @@ export function RoomPage({secret, selected}: {secret: string; selected?: string}
         : r.address ? (r.safe ? <Ledger key={ledger} r={r} selected={ledger ? undefined : selected}/> : <Transit stage="Reading Safe through Nym…" />) : <Setup r={r} />}
     </div>
     {r.safe && !owner && <p className="hint">This browser isn’t a Safe owner. You can read requests but can’t sign.</p>}
-    {modal && <Modal title={{ invite: 'Invite signers', payment: 'New payment', backup: 'Wallet backup' }[modal]} close={close}>
-      {modal === 'invite' ? <Invite secret={secret}/> : modal === 'backup' ? <Backup /> : <NewPayment r={r} done={() => { setLedger(ledger + 1); close(); }} />}
+    {modal && <Modal title={{ invite: 'Invite signers', payment: 'New payment', backup: 'Wallet backup' }[modal]} close={close} busy={modalBusy}>
+      {modal === 'invite' ? <Invite secret={secret}/> : modal === 'backup' ? <Backup /> : <NewPayment r={r} onBusy={setModalBusy} done={() => { setModalBusy(false); setLedger(ledger + 1); setModal(undefined); }} />}
     </Modal>}
   </main>;
 }
