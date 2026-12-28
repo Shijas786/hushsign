@@ -71,6 +71,10 @@ async function index() {
       method: 'eth_getLogs',
       params: [{ address: [POOL, KEYSTORE, ASP_REGISTRY], fromBlock: numberToHex(from), toBlock: numberToHex(to) }],
     }) as RpcLog[];
+    // The app needs each note's time, and not every node puts it in the log.
+    for (const l of logs as (RpcLog & { blockTimestamp?: Hex })[]) {
+      l.blockTimestamp ??= numberToHex((await chain.getBlock({ blockNumber: BigInt(l.blockNumber!) })).timestamp);
+    }
     const deposited = new Set<bigint>();
     for (const l of logs) {
       try { deposited.add(decodeEventLog({ abi: depositedAbi, data: l.data, topics: l.topics as [Hex] }).args!.outputCommitment); } catch { /* another event */ }

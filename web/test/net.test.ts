@@ -97,16 +97,16 @@ test('the browser may contact only the listed Nym gateways', () => {
   expect(connect).toEqual(["'self'", 'blob:', 'data:', 'https://validator.nymtech.net', ...GATEWAYS.map((g) => `wss://${g.host}:9001`)]);
 });
 
-test('when gateways are down, the app moves to another listed one', async () => {
+test('one working gateway is enough', async () => {
   const { net } = await load();
   service(() => ({ items: [] }));
   nym.up = false;
   await settle(net.mailGet('room', 0));
-  expect(new Set(nym.dialled).size).toBe(3);
+  expect([...nym.dialled].sort()).toEqual(GATEWAYS.map((g) => g.identity).sort());
   nym.up = true;
-  nym.down = [...nym.dialled];
+  nym.down = nym.dialled.slice(0, -1);
   expect((await settle(net.mailGet('room', 0))).error).toBeUndefined();
-  expect(GATEWAYS.map((g) => g.identity)).toEqual(expect.arrayContaining(nym.dialled));
+  expect(net.netState().link).toBe('ready');
 });
 
 test('a withdrawal uses its own Nym address for sending and for reading the receipt', async () => {

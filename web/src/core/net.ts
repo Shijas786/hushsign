@@ -145,7 +145,7 @@ function line(why: string, setLink: (v: Link) => void) {
   }
 
   async function connect(signal?: AbortSignal) {
-    for (let left = 2; ; left--) {
+    for (let left = order.length - 1; ; left--) {
       signal?.throwIfAborted();
       try { return await open(); } catch (e) { if (!left) throw e; }
     }
