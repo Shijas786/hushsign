@@ -55,13 +55,7 @@
 .privacy { display:grid; grid-template-columns:1fr 1.4fr; padding:64px 0 0 }
 .privacy p+p { margin-top:20px }
 .privacy a { margin-top:16px; font-size:15px; font-weight:570 }
-.proof-link { display:flex; flex-direction:column; align-items:center; gap:clamp(28px,3vw,46px) }
-.receipt-tab { display:flex; align-items:center; text-align:left; gap:14px; min-height:68px; padding:12px 18px; background:var(--paper); border:1px solid var(--line); border-radius:5px; box-shadow:0 4px 12px #4d3b1810; font-size:17px; font-weight:620; transition:box-shadow .2s,border-color .2s }
-.receipt-tab small { display:block; font-size:13px; font-weight:450; color:var(--mute); margin-top:3px }
-.receipt-tab svg:first-child { width:34px; height:34px; color:var(--red); stroke-width:1.4 }
-.receipt-tab svg:last-child { box-sizing:content-box; width:20px; padding:8px 0 8px 16px; border-left:1px dashed var(--line) }
-.receipt-tab:hover,.receipt-tab:focus-visible { border-color:var(--red); box-shadow:0 6px 18px #4d3b1820 }
-.still-life { position:relative; width:100%; aspect-ratio:1.23; container-type:inline-size; pointer-events:none; user-select:none }
+.still-life { position:relative; aspect-ratio:1.23; container-type:inline-size; pointer-events:none; user-select:none }
 .envelope { position:absolute; inset:4% 13% 3% 4%; transform:rotate(-8deg); isolation:isolate }
 .envelope::after { position:absolute; opacity:.21; clip-path:polygon(7% 0,93% 0,93% 40%,100% 40%,100% 100%,0 100%,0 40%,7% 40%) }
 .pocket,.fold,.engraving { position:absolute; inset:40% 0 0; border-radius:.55cqw }
@@ -90,11 +84,7 @@
 @keyframes set-down { from { transform:translate(10%, -6%) rotate(36deg) } }
 @keyframes set-down-phone { from { transform:translate(-12%, -6%) rotate(29deg) } }
 @media(max-width:800px) {
-  .hero { display:flex; flex-direction:column; padding:42px 0 56px; text-align:center; gap:16px }
-  .proof-link { width:100%; flex-direction:column-reverse; gap:42px }
-  .receipt-tab { padding:10px 12px; gap:10px; font-size:16px }
-  .receipt-tab small { font-size:12px }
-  .receipt-tab svg:last-child { padding-left:10px }
+  .hero { display:flex; flex-direction:column; padding:42px 0 56px; text-align:center; gap:44px }
   .pitch h1 { font-size:min(14vw,78px); margin:23px 0 10px }
   .pitch p { margin:auto; max-width:440px; padding:0 6px; font-size:16px }
   .starts { justify-content:center; margin-top:24px; gap:10px }

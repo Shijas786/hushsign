@@ -182,7 +182,8 @@ test('opens the selected slip first and guides the signer through a queued appro
 test('does not stamp a payroll when verification is unavailable', async () => {
   vi.mocked(verifyPayment).mockRejectedValueOnce(new Error('Nym did not connect'));
   await act(async () => root.render(createElement(Home)));
-  expect(page.querySelector('.hero a[href="#receipt"]')?.textContent).toContain('Verify a real payroll');
+  expect(page.querySelectorAll('.hero a[href="#receipt"]')).toHaveLength(1);
+  expect(page.querySelector('.shortcuts a[href="#receipt"]')?.textContent).toBe('Verify a payroll');
   expect(verifyPayment).not.toHaveBeenCalled();
   await click('#check-payroll');
   expect(page.querySelector('[role=alert]')?.textContent).toContain('Nym');
