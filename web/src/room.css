@@ -59,7 +59,7 @@ label { display:block; font-size:14px; font-weight:600 }
 input,select,textarea { display:block; width:100%; padding:13px; border-radius:7px; border:1px solid #c9c5b9; background:#ffffff94; font-size:16px; font-weight:430; margin-top:8px; resize:vertical }
 textarea { min-height:84px }
 #need { width:88px }
-dialog { padding:32px; margin:auto; width:min(94%,510px); max-height:92svh; color:inherit; border-radius:14px }
+dialog { position:fixed; padding:32px; margin:auto; width:min(94%,510px); max-height:92svh; color:inherit; border-radius:14px }
 dialog::backdrop { background:#25201555; backdrop-filter:blur(4px) }
 dialog { text-align:left }
 dialog h2 { font-size:32px }

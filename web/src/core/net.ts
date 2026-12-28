@@ -15,15 +15,20 @@ const record = (call: Call) => {
 };
 const watchers = new Set<() => void>();
 let link: Link = 'off';
-let snapshot: { calls: Call[]; link: Link } = { calls: [], link };
+let retrying = false;
+let snapshot: { calls: Call[]; link: Link; retrying: boolean } = { calls: [], link, retrying };
 
 const changed = () => {
-  snapshot = { calls: [...calls], link };
+  snapshot = { calls: [...calls], link, retrying };
   watchers.forEach((f) => f());
 };
 export const netState = () => snapshot;
 export const watchNet = (f: () => void) => { watchers.add(f); return () => { watchers.delete(f); }; };
-const setLink = (v: Link) => { link = v; changed(); };
+const setLink = (v: Link) => {
+  link = v;
+  if (v !== 'connecting') retrying = v === 'failed';
+  changed();
+};
 
 async function logged<T>(c: Omit<Call, 'at'>, run: () => Promise<T>): Promise<T> {
   const call: Call = { ...c, at: Date.now() };
@@ -200,7 +205,7 @@ const main = line('The first hop into Nym has to be direct.', setLink);
 const { ask } = main;
 
 /** A separate Nym identity, so our service cannot match its messages to the rest of this visit by return address. */
-export const newLine = () => line('A new Nym identity for one withdrawal. The first hop has to be direct.', () => {});
+export const newLine = (onStatus?: (v: Link) => void) => line('A new Nym identity for one withdrawal. The first hop has to be direct.', onStatus ?? (() => {}));
 
 export const mailPut = (room: string, data: string) =>
   ask('Leave a sealed message', { op: 'put', room, id: randomHex(16), data });

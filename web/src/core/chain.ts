@@ -80,7 +80,7 @@ const isFree = (tx: object) => request({ method: 'pm_isSponsorable', params: [tx
   .then((r) => (r as { sponsorable?: boolean } | null)?.sponsorable === true, () => false);
 
 /** Signs in the page, so only the finished transaction leaves the browser. */
-export async function send(me: PrivateKeyAccount, call: { to: Address; data?: Hex; value?: bigint }, allowSponsor = true): Promise<TransactionReceipt> {
+export async function send(me: PrivateKeyAccount, call: { to: Address; data?: Hex; value?: bigint }, allowSponsor = true, onSent?: (tx: Hex) => void): Promise<TransactionReceipt> {
   const [nonce, gasPrice, gas] = await Promise.all([
     client.getTransactionCount({ address: me.address, blockTag: 'pending' }),
     client.getGasPrice(),
@@ -105,6 +105,7 @@ export async function send(me: PrivateKeyAccount, call: { to: Address; data?: He
     // A resent message can reach the chain twice; the second copy is refused but the first counts.
     if (!(await client.getTransaction({ hash }).catch(() => null))) throw e;
   }
+  onSent?.(hash);
   for (let i = 0; i < 40; i++) {
     const receipt = await client.getTransactionReceipt({ hash }).catch(() => null);
     if (receipt?.status === 'reverted') throw new Error('BNB Chain rejected the transaction.');

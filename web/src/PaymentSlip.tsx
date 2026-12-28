@@ -5,6 +5,7 @@ import { todo, type Slip, type SlipState } from './core/room';
 import { freePayees, unit } from './core/safe';
 import { confirmsSlip } from './core/verify';
 import type { RoomModel } from './RoomPage';
+import { PLANS } from './core/steps';
 import { Act, Copy, Payees, Problem, scan, short, Transit } from './ui';
 import mark from './art/mark.svg';
 
@@ -111,7 +112,7 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
         </>}
         {state === 'waiting' && signed && <p className="hint"><Check />You signed. Waiting for the other signers.</p>}
         {state === 'ready' && owners.some(a => isAddressEqual(a, mine)) && <>
-          <Act id="pay" busy="Checking the Safe…" run={(stage) => r.pay(slip, stage)}><Send />Send payment</Act>
+          <Act id="pay" steps={PLANS.pay} run={(stage) => r.pay(slip, stage)}><Send />Send payment</Act>
           <p className="hint">{payment.notes ? 'Keep test BNB in your browser wallet. It pays for deposits too large for MegaFuel.' : free ? 'MegaFuel normally covers gas. Otherwise your browser wallet pays test BNB.' : 'This list may be too long for free gas. If so, the browser wallet that sends it pays, and needs a little test BNB.'}</p>
         </>}
         {state === 'paid' && (tx ? <>

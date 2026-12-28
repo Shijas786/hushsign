@@ -5,6 +5,7 @@ import { freePayees, MAX_PAYEES, MAX_PRIVATE, unit, USDT, type Payee } from './c
 import { funds } from './core/room';
 import { readList, type Row } from './core/list';
 import type { RoomModel } from './RoomPage';
+import { PLANS } from './core/steps';
 import { Act } from './ui';
 
 const blank = (): Row => ({ name: '', to: '', amount: '' });
@@ -23,7 +24,7 @@ function toPayees(rows: Row[]): Payee[] {
   });
 }
 
-export function NewPayment({r, done}: {r: RoomModel; done: () => void}) {
+export function NewPayment({r, done, onBusy}: {r: RoomModel; done: () => void; onBusy?: (busy: boolean) => void}) {
   const [busy, setBusy] = useState(false);
   const [team, setTeam] = useState(true);
   const [one, setOne] = useState(blank);
@@ -82,10 +83,9 @@ export function NewPayment({r, done}: {r: RoomModel; done: () => void}) {
     </>}
     <label>Room memo <small>· Optional</small><textarea disabled={busy} id="note" maxLength={280} value={note} placeholder="What’s this payment for?" onChange={(e) => setNote(e.target.value)} /></label>
     <p className="hint"><LockKeyhole />{team ? 'Names and memos' : 'Memos'} are encrypted for the room. {hidden ? 'BNB Chain sees the Safe and each amount, not who is paid.' : 'Wallets and amounts are public.'}</p>
-    <Act id="propose" onBusy={setBusy} busy="Checking the payment number…" run={async (stage) => {
+    <Act id="propose" onBusy={(b) => { setBusy(b); onBusy?.(b); }} steps={hidden ? PLANS.proposePrivate : PLANS.propose} after={done} run={async (stage) => {
       if (team && rows.length > most) throw new Error(`One ${hidden ? 'private ' : ''}payroll can pay up to ${most} people. Split the list in two.`);
       await r.propose(toPayees(team ? rows : [one]), note.trim(), stage, token, hidden);
-      done();
     }}>{team ? 'Create payroll slip' : 'Create payment slip'} <Feather /></Act>
   </div>;
 }

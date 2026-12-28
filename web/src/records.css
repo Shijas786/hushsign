@@ -121,6 +121,7 @@
   .review-payout { gap:16px }
   .review-payout button,.private-pay [data-note] .action button { min-height:54px }
   .review-payout .action { position:sticky; bottom:0; background:var(--paper) }
+  .review-payout .action:has(.journey) { position:static }
 }
 @keyframes slide-up { from { transform:translateY(28px); opacity:0 } }
 @media(max-width:480px) {

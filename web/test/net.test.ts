@@ -118,8 +118,11 @@ test('one working gateway is enough', async () => {
   expect([...nym.dialled].sort()).toEqual(GATEWAYS.map((g) => g.identity).sort());
   nym.up = true;
   nym.down = nym.dialled.slice(0, -1);
+  const seen = new Set<string>();
+  net.watchNet(() => { const { link, retrying } = net.netState(); seen.add(`${link} ${retrying}`); });
   expect((await settle(net.mailGet('room', 0))).error).toBeUndefined();
-  expect(net.netState().link).toBe('ready');
+  expect(seen).toContain('connecting true');
+  expect(net.netState()).toMatchObject({ link: 'ready', retrying: false });
 });
 
 test('a withdrawal uses its own Nym address for sending and for reading the receipt', async () => {
