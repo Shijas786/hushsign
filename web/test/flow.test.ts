@@ -209,6 +209,37 @@ test('two people open a room, create a Safe and pay a payroll in each currency',
   }
 });
 
+test('does not sign a stale request after another owner has refused it', async () => {
+  const { ana, ben, safe } = await team();
+  bnb.set(safe, 100n);
+  await ana.do(r => r.propose([{to:person(),value:'5'}], ''));
+  await until(() => !!last(ben));
+  const old = last(ben);
+  await ana.do(r => r.refuse(last(ana)));
+  await expect(ben.do(r => r.sign(old))).rejects.toThrow('no longer awaiting');
+  expect(last(ben).sigs).toHaveLength(0);
+});
+
+test('retries only the room update when delivery fails after chain confirmation', async () => {
+  const { ana, ben, safe } = await team();
+  bnb.set(safe, 100n);
+  const to = person();
+  await ana.do(r => r.propose([{to,value:'5'}], ''));
+  await ana.do(r => r.sign(last(ana)));
+  await until(() => last(ben)?.sigs.length === 1);
+  await ben.do(r => r.sign(last(ben)));
+  mailDown = true;
+  const tx = await ben.do(r => r.pay(last(ben)));
+  expect(ben.seen.r.pending).toMatchObject({kind:'sent',tx});
+  expect(bnb.get(to)).toBe(5n);
+  await expect(ben.do(r => r.pay(last(ben)))).rejects.toThrow('Sync');
+  mailDown = false;
+  await ben.do(r => r.sync());
+  expect(ben.seen.r.pending).toBeUndefined();
+  expect(bnb.get(to)).toBe(5n);
+  await until(() => last(ana).sent.includes(tx));
+});
+
 test('the mailbox never holds a readable name, note or address', async () => {
   const { ana, safe } = await team();
   bnb.set(safe, 10n);

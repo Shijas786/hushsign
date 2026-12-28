@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { exportWallet, lockWallet, me, protectWallet, savedRooms, saveRoom, unlockWallet, walletState } from '../src/core/local';
+import { exportWallet, lockWallet, me, protectWallet, savedRooms, saveRoom, saveWithdrawal, unlockWallet, walletState, withdrawals } from '../src/core/local';
 import { makeBackup, readBackup } from '../src/core/backup';
 import { newSecret } from '../src/core/seal';
 
@@ -42,7 +42,7 @@ test('encrypts the same signer and room links on migration, unlock and restore',
 
 async function roomFromAnotherTab() {
   device();
-  await protectWallet();
+  await protectWallet(undefined, {key: `0x${'01'.repeat(32)}`, rooms: []});
   const empty = localStorage.getItem('hushsign.vault')!;
   const room = { secret: newSecret(), name: 'Signing room', trial: true, opened: true };
   await saveRoom(room);
@@ -57,6 +57,20 @@ async function roomFromAnotherTab() {
 test('includes rooms added in another tab in backups', async () => {
   const room = await roomFromAnotherTab();
   expect((await exportWallet()).rooms).toEqual([room]);
+});
+
+test('keeps withdrawal links encrypted and separates different wallets on restore', async () => {
+  const room = await roomFromAnotherTab();
+  const tx = `0x${'ab'.repeat(32)}` as const;
+  await saveWithdrawal({tx, kind:'Private withdrawal'});
+  await saveRoom({...room, pending:{kind:'sent',tx,hash:tx}});
+  expect(localStorage.getItem('hushsign.vault')).not.toContain(tx);
+  await unlockWallet();
+  expect(withdrawals()[0].tx).toBe(tx);
+  expect(savedRooms()[0].pending?.kind).toBe('sent');
+  await protectWallet('backup password', {key:`0x${'02'.repeat(32)}`, rooms:[]});
+  expect(savedRooms()).toEqual([]);
+  expect(withdrawals()).toEqual([]);
 });
 
 test('restoring while unlocked preserves rooms saved by another tab', async () => {

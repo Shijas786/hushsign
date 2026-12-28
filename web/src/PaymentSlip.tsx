@@ -110,9 +110,9 @@ export function PaymentSlip({r, slip, state, refused, valid, first}: Props) {
           <Act id={first ? "refuse" : undefined} disabled={busy} secondary run={act(r.refuse)}>Refuse</Act>
         </>}
         {state === 'waiting' && signed && <p className="hint"><Check />You signed. Waiting for the other signers.</p>}
-        {state === 'ready' && <>
+        {state === 'ready' && owners.some(a => isAddressEqual(a, mine)) && <>
           <Act id="pay" busy="Checking the Safe…" run={(stage) => r.pay(slip, stage)}><Send />Send payment</Act>
-          <p className="hint">{payment.notes ? 'Keep test BNB in your browser wallet. It pays for deposits too large for MegaFuel.' : free ? 'MegaFuel pays the gas.' : 'This list may be too long for free gas. If so, the browser wallet that sends it pays, and needs a little test BNB.'}</p>
+          <p className="hint">{payment.notes ? 'Keep test BNB in your browser wallet. It pays for deposits too large for MegaFuel.' : free ? 'MegaFuel normally covers gas. Otherwise your browser wallet pays test BNB.' : 'This list may be too long for free gas. If so, the browser wallet that sends it pays, and needs a little test BNB.'}</p>
         </>}
         {state === 'paid' && (tx ? <>
           <a data-tx target="_blank" rel="noreferrer" href={scan('tx', tx)}>View on BscScan <ArrowUpRight size={16}/></a>

@@ -1,0 +1,22 @@
+.workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,34%); gap:clamp(22px,4vw,54px); align-items:start }
+.workspace .paper { padding:clamp(20px,3vw,36px); animation:place .35s ease-out }
+.workspace .eyebrow { color:var(--green) }
+.workspace h2 { margin-top:26px; font-size:34px }
+.workspace p { margin-top:18px; font-size:15px }
+.workspace p a { text-decoration:underline }
+.workspace aside button { width:100%; margin-top:14px; min-height:44px }
+.workspace aside .paper { margin-bottom:12px }
+.desk-tabs { border-bottom:1px solid var(--line); gap:clamp(14px,3vw,30px); flex-wrap:wrap }
+.desk-tabs a { color:var(--mute); padding-bottom:12px; font-weight:600; margin-bottom:-1px }
+.desk-tabs [aria-current] { color:var(--ink); border-bottom:2px solid var(--red) }
+.desk-tabs small { font-family:var(--mono); margin-left:4px; color:var(--mute) }
+.desk-entry { display:flex; align-items:center; gap:12px; padding:18px 0; border-bottom:1px solid var(--line); font-weight:550; overflow-wrap:anywhere }
+.desk-entry span { display:grid; gap:4px; min-width:0 }
+.desk-entry svg { width:20px; flex:none }
+.desk-entry svg:last-child { margin-left:auto; transition:transform .2s }
+.desk-entry:hover svg:last-child { transform:translate(2px,-2px) }
+.desk-entry small,.desk-entry code { color:var(--mute); font-weight:400 }
+@media(max-width:760px) {
+  .workspace { grid-template-columns:minmax(0,1fr) }
+  .desk-tabs { font-size:14px }
+}

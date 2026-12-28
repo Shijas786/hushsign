@@ -16,7 +16,7 @@ function Log({calls}: {calls: Call[]}) {
   const [page, setPage] = useState(0);
   const size = 8;
   return <section id="report" className="paper">
-    <div className="row spread"><h2>Request log</h2><span className="eyebrow">{calls.length} requests</span></div>
+    <div className="row spread"><h2>Request log</h2><span className="eyebrow">{calls.length === 500 && 'Latest '}{calls.length} requests</span></div>
     {!calls.length ? <p>Nothing sent yet. Compare IPs or open a room to see its requests here.</p> :
       <ol>{calls.slice(page*size, (page+1)*size).map((c,i) =>
         <li key={calls.length - page*size - i}>

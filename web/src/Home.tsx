@@ -122,8 +122,7 @@ export function Home() {
           <a href="#/pay"><Wallet size={18}/> Get paid</a>
         </div>
         <div className="row shortcuts">
-          {!!rooms.length && <a href="#rooms">My rooms ({rooms.length})</a>}
-          {!unlocked() && walletState() !== 'new' && <a href="#rooms">Unlock my wallet</a>}
+          {unlocked() ? <a href="#/dashboard">Dashboard</a> : walletState() !== 'new' && <a href="#/dashboard">Unlock my wallet</a>}
           <a href="#receipt">Verify a payroll</a>
           <button id="try" disabled={opening} onClick={() => open(true)}>Try a public payment</button>
           <button id="restore-wallet" onClick={() => setRestoring(true)}>Restore a wallet</button>

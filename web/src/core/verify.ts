@@ -1,4 +1,4 @@
-import { decodeFunctionData, isAddressEqual, parseEventLogs, recoverAddress, size, slice, type Address, type Hex } from 'viem';
+import { decodeFunctionData, isAddressEqual, parseEventLogs, recoverAddress, size, slice, type Address, type Hex, type TransactionReceipt } from 'viem';
 import { client } from './chain';
 import { BATCH, isRealSafe, isUsdt, readBatch, readPrivate, readTransfer, type Note, type Payee, type Payment, paying, paymentHash, safeAbi, USDT } from './safe';
 
@@ -63,10 +63,13 @@ export async function verifyPayment(tx: Hex): Promise<Proof> {
 }
 
 /** A posted transaction ID alone isn't evidence that this slip was executed. */
-export async function confirmsSlip(tx: Hex, safe: Address, hash: Hex) {
-  const receipt = await client.getTransactionReceipt({ hash: tx });
+export function executed(receipt: TransactionReceipt, safe: Address, hash: Hex) {
   return receipt.status === 'success' && parseEventLogs({
     abi: safeAbi, logs: receipt.logs, eventName: 'ExecutionSuccess',
-  }).some((log) => isAddressEqual(log.address, safe) && log.args.txHash === hash)
-    && knownSafe(safe, receipt.blockNumber);
+  }).some((log) => isAddressEqual(log.address, safe) && log.args.txHash === hash);
+}
+
+export async function confirmsSlip(tx: Hex, safe: Address, hash: Hex) {
+  const receipt = await client.getTransactionReceipt({ hash: tx });
+  return executed(receipt, safe, hash) && knownSafe(safe, receipt.blockNumber);
 }

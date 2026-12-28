@@ -34,7 +34,9 @@ export function Copy({value, label}: {value: string; label?: string}) {
 
 export function Problem({message}: {message: string}) {
   const reason = /insufficient funds|exceeds the balance|not enough funds/i.test(message)
-    ? 'Free gas is unavailable and your browser wallet has no test BNB. Try again later, or fund the wallet.'
+    ? 'Your wallet needs more test BNB for gas. Fund the signing wallet, not the Safe.'
+    : /room is full/i.test(message)
+    ? 'This room has reached 500 messages. Start a new room, open the existing Safe and invite its owners.'
     : /did not answer|mailbox/i.test(message)
     ? 'The mailbox isn’t answering through Nym. Nothing went direct. Check the room before trying again.'
     : /did not connect|gateway/i.test(message)
@@ -85,15 +87,15 @@ export function Payees({payment}: {payment: Pick<Payment, 'pays' | 'token' | 'no
   </li>)}</ol>;
 }
 
-export function Modal({title, children, close}: {title: string; children: ReactNode; close: () => void}) {
+export function Modal({title, children, close, busy}: {title: string; children: ReactNode; close: () => void; busy?: boolean}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  return <dialog ref={ref} onCancel={close} aria-labelledby="modal-title">
-    <div className="row spread"><h2 id="modal-title">{title}</h2><button className="icon" aria-label="Close" onClick={close}><X /></button></div>
+  return <dialog ref={ref} onCancel={e => { e.preventDefault(); if (!busy) close(); }} aria-labelledby="modal-title">
+    <div className="row spread"><h2 id="modal-title">{title}</h2><button className="icon" aria-label="Close" disabled={busy} onClick={close}><X /></button></div>
     {children}
   </dialog>;
 }
