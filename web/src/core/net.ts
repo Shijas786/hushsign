@@ -42,11 +42,20 @@ async function logged<T>(c: Omit<Call, 'at'>, run: () => Promise<T>): Promise<T>
   }
 }
 
-const within = <T,>(p: Promise<T>, ms: number, msg: string) => {
+const within = <T,>(p: Promise<T>, ms: number, msg: string, signal?: AbortSignal) => {
   let timer: ReturnType<typeof setTimeout>;
+  let cancel: () => void;
   return Promise.race([
-    p, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(msg)), ms); }),
-  ]).finally(() => clearTimeout(timer));
+    p, new Promise<never>((_, no) => {
+      timer = setTimeout(() => no(new Error(msg)), ms);
+      cancel = () => no(signal?.reason);
+      if (signal?.aborted) cancel();
+      else signal?.addEventListener('abort', cancel, {once:true});
+    }),
+  ]).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  });
 };
 
 export type RpcResult = { result?: unknown; error?: { code: number; message: string } };
@@ -126,21 +135,29 @@ async function retire(old: Mail) {
  * service. Messages can be lost, so a request is resent until the mailbox answers.
  * Repeats are harmless, and there is no direct fallback.
  */
-async function ask(what: string, body: object): Promise<Reply> {
-  await openMail().catch(openMail);
+async function ask(what: string, body: object, signal?: AbortSignal): Promise<Reply> {
+  const connect = () => {
+    signal?.throwIfAborted();
+    return openMail();
+  };
+  await connect().catch(connect);
+  signal?.throwIfAborted();
   return logged({ what, to: 'Hushsign service', route: 'nym', why: '' }, async () => {
     const req = randomHex(8);
     try {
       for (let i = 0; i < 6; i++) {
-        const m = await openMail().catch(openMail);
+        const m = await connect().catch(connect);
+        signal?.throwIfAborted();
         const got = new Promise<Reply>((r) => waiting.set(req, r));
         try {
-          await within(m.send({ ...body, req, from: m.address }), 8_000, 'Nym gateway timed out.');
+          await within(m.send({ ...body, req, from: m.address }), 8_000, 'Nym gateway timed out.', signal);
         } catch {
+          signal?.throwIfAborted();
           await retire(m);
           continue;
         }
-        const r = await within(got, 8_000, 'timeout').catch(() => null);
+        const r = await within(got, 8_000, 'timeout', signal).catch(() => null);
+        signal?.throwIfAborted();
         if (r?.error) throw new Error(`Hushsign said: ${r.error}`);
         if (r) return r;
         if (i % 2) await retire(m);
@@ -154,14 +171,14 @@ async function ask(what: string, body: object): Promise<Reply> {
 
 export const mailPut = (room: string, data: string) =>
   ask('Leave a sealed message', { op: 'put', room, id: randomHex(16), data });
-export const mailGet = (room: string, after: number) =>
-  ask('Collect sealed messages', { op: 'get', room, after });
+export const mailGet = (room: string, after: number, signal?: AbortSignal) =>
+  ask('Collect sealed messages', { op: 'get', room, after }, signal);
 
 /** Gives this room's link to our own second signer, for visitors without a teammate. */
 export const inviteSigner = (secret: string) => ask('Invite our signer', { op: 'invite', secret });
 
-export async function askChain(what: string, calls: { method: string; params: unknown[] }[]): Promise<RpcResult[]> {
-  const r = await ask(what, { op: 'rpc', calls });
+export async function askChain(what: string, calls: { method: string; params: unknown[] }[], signal?: AbortSignal): Promise<RpcResult[]> {
+  const r = await ask(what, { op: 'rpc', calls }, signal);
   if (r.results?.length !== calls.length) throw new Error('BNB Chain sent an incomplete answer.');
   return r.results;
 }

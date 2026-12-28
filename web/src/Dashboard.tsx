@@ -1,10 +1,68 @@
-import { useEffect, useState } from 'react';
-import { ArrowUpRight, FileCheck, KeyRound, Plus, Wallet } from 'lucide-react';
-import { exportWallet, savedRooms, walletState, watchWallet, withdrawals } from './core/local';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Feather, FileCheck, KeyRound, Plus, RefreshCw, Wallet } from 'lucide-react';
+import { formatEther } from 'viem';
+import { exportWallet, me, savedRooms, walletState, watchWallet, withdrawals, type SavedRoom } from './core/local';
+import { checkRoom } from './useRoom';
 import { startRoom } from './Home';
 import { Backup } from './Backup';
 import { Act, Chain, Modal, Problem, scan, short } from './ui';
 import './dashboard.css';
+
+type Snapshot = { requests: Awaited<ReturnType<typeof checkRoom>>; time: Date } | { failed: true };
+
+function Inbox({rooms}: {rooms: SavedRoom[]}) {
+  const [results, setResults] = useState<Record<string, Snapshot>>({});
+  const [progress, setProgress] = useState('');
+  const scan = useRef<AbortController>(undefined);
+  useEffect(() => () => scan.current?.abort(), []);
+  const eligible = rooms.filter(room => !room.pending);
+  const sync = async () => {
+    const owner = me().address;
+    const controller = new AbortController();
+    scan.current = controller;
+    const {signal} = controller;
+    setResults({});
+    for (const [i, room] of eligible.entries()) {
+      setProgress(`Checking ${i + 1} of ${eligible.length} through Nym…`);
+      let result: Snapshot;
+      try {
+        const requests = await checkRoom(room.secret, room.safe, owner, signal);
+        result = {requests, time: new Date()};
+      } catch { result = {failed: true}; }
+      if (signal.aborted) return;
+      setResults(prev => ({...prev, [room.secret]: result}));
+    }
+    setProgress('');
+  };
+  const checked = Object.values(results).filter(r => 'time' in r);
+  const latest = checked.at(-1)?.time;
+  const failed = eligible.filter(r => results[r.secret] && 'failed' in results[r.secret]);
+  const requests = eligible.flatMap(room => {
+    const result = results[room.secret];
+    return result && 'requests' in result ? result.requests.map(request => ({...request, room, time: result.time})) : [];
+  });
+  const clock = (t: Date) => t.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  return <section className="inbox">
+    <div className="row spread">
+      <h2><Feather />Needs your signature</h2>
+      {!!eligible.length && (progress
+        ? <button className="secondary" onClick={() => { scan.current?.abort(); setProgress(''); }}>Stop</button>
+        : <button className="secondary" onClick={sync}><RefreshCw />{latest ? 'Refresh' : 'Check rooms'}</button>)}
+    </div>
+    <p role="status">{progress || (latest
+      ? `Last sync ${clock(latest)} · ${checked.length} of ${eligible.length} rooms checked.${requests.length ? '' : ' No signatures needed in checked rooms.'}`
+      : eligible.length ? 'Check saved rooms through Nym. The mailbox can see when rooms are checked together.' : 'Finish the room updates below before checking approvals.')}</p>
+    {requests.map(item =>
+      <a className="request" key={item.room.secret + item.hash} href={`#/room/${item.room.secret}/${item.hash}`}>
+        <span><small>{item.room.name} · Nº {item.nonce}</small>
+          <strong>{formatEther(BigInt(item.value))} {item.currency}</strong></span>
+        <span><b>{item.signed} of {item.threshold} signed</b><small>Checked {clock(item.time)}</small></span>
+        <ArrowUpRight aria-label="Review slip" />
+      </a>)}
+    {failed.map(room => <a key={room.secret} className="sync-issue" href={`#/room/${room.secret}`}>Couldn’t check {room.name}. Open room ↗</a>)}
+    {eligible.length < rooms.length && eligible.length > 0 && <p>Rooms needing an update are excluded.</p>}
+  </section>;
+}
 
 export function Dashboard({activity, lock}: {activity: boolean; lock: () => void}) {
   const [backup, setBackup] = useState(false);
@@ -46,6 +104,7 @@ export function Dashboard({activity, lock}: {activity: boolean; lock: () => void
           </a>)}
           <p>Links saved by this wallet after confirmation, including restored backups. For unspent notes, open <a href="#/pay">Private pay</a>.</p>
         </> : <>
+          {!!rooms.length && <Inbox rooms={rooms} key={JSON.stringify(rooms.map(r => [r.secret,r.safe,!!r.pending]))}/>}
           {!rooms.length && <><h2>Your first signing room</h2>
             <p>Create a room to set up a Safe or open an existing one. Joining a team? Open their private invitation link.</p></>}
           {rooms.map((room, i) => <a className="desk-entry" key={room.secret} href={`#/room/${room.secret}`}>

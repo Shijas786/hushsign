@@ -4,7 +4,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { ArrowRight, ArrowUpRight, Bell, Download, LockKeyhole, Mail, Plus, RefreshCw, Users, Wallet } from 'lucide-react';
 import { saveRoom, savedRooms } from './core/local';
 import { canNotify, notify } from './core/alerts';
-import { slipStatus, todo } from './core/room';
+import { funds, nextNonce, slipStatus, todo } from './core/room';
+import { unit } from './core/safe';
 import { Backup } from './Backup';
 import { useRoom } from './useRoom';
 import { Act, Chain, Copy, Modal, Problem, scan, short, Transit } from './ui';
@@ -16,12 +17,13 @@ import './room.css';
 
 export type RoomModel = ReturnType<typeof useRoom>;
 
-function Invite() {
+function Invite({secret}: {secret: string}) {
+  const link = `${location.origin}${location.pathname}#/room/${secret}`;
   return <div className="invite">
     <p>Share only with signers. Anyone with this link can read payroll details. Payees need the separate Private pay link instead.</p>
-    <QRCodeSVG value={location.href} size={200} marginSize={3} title="Private room invite" />
-    <Copy value={location.href} label="Copy private link" />
-    <details><summary>Show link</summary><code>{location.href}</code></details>
+    <QRCodeSVG value={link} size={200} marginSize={3} title="Private room invite" />
+    <Copy value={link} label="Copy private link" />
+    <details><summary>Show link</summary><code>{link}</code></details>
     <p className="hint"><LockKeyhole />Only Safe owners can sign.</p>
   </div>;
 }
@@ -96,14 +98,48 @@ function Signers({r}: {r: RoomModel}) {
   </section>;
 }
 
-function PayrollSteps({r, joined}: {r: RoomModel; joined: boolean}) {
-  const current = !r.safe ? Number(joined) : r.safe.balance || r.safe.usdt ? 3 : 2;
-  return <ol className="payroll-steps" aria-label="Private payroll setup">
-    {['Join room', 'Set up Safe', 'Fund Safe', 'Payroll'].map((label, i) =>
+function nextStep(r: RoomModel, joined: boolean, selected?: string): [number,string] {
+  const {safe, room, account} = r;
+  if (!r.address && !joined) return [0, 'Join with the wallet you’ll use to sign.'];
+  if (!r.address) return [1, room.opener === account.address
+    ? 'Invite signers before creating a Safe, or open one you already own.'
+    : 'Wait for the room creator to set up the Safe.'];
+  if (!safe) return [1, 'Checking the Safe and its owners…'];
+  const pending = room.slips.filter(s => isAddressEqual(s.payment.safe, r.address!) &&
+    ['waiting','ready','queued'].includes(slipStatus(s, safe, room.slips).state));
+  const slip = pending.find(s => s.hash === selected) ?? pending.find(s => s.payment.nonce === safe.nonce) ?? pending[0];
+  if (!slip) return safe.balance || safe.usdt
+    ? [3, 'Choose New payment to prepare a slip. Check past receipts in History.']
+    : [2, 'Add test funds to the Safe, then refresh its balance.'];
+  const {payment} = slip;
+  const number = `Slip Nº ${String(payment.nonce).padStart(4,'0')}`;
+  const action = todo(slip, safe, room.slips, account.address);
+  const underfunded = funds(safe, payment) < BigInt(payment.value);
+  if (action === 'sign') return [4, `${number} · Review the recipients and amounts before signing.${
+    underfunded ? ` You can sign now, but the Safe needs more test ${unit(payment)} before sending.` : ''}`];
+  if (payment.nonce > safe.nonce) {
+    const missing = nextNonce(safe, room.slips);
+    if (missing < payment.nonce) return [3, `${number} is queued. Choose New payment to fill missing Nº ${String(missing).padStart(4,'0')} before sending this slip.`];
+  }
+  if (underfunded) return [2, `${number} needs more test ${unit(payment)} in this Safe.`];
+  if (action === 'send') return [5, `${number} has enough signatures. Send it and wait for confirmation.`];
+  const {valid} = slipStatus(slip, safe, room.slips);
+  if (valid.length >= safe.threshold) return [5, `${number} is queued behind an earlier payment number.`];
+  const left = safe.threshold - valid.length;
+  return [4, `${number} needs ${left} more ${left === 1 ? 'signature' : 'signatures'}.`];
+}
+
+function PayrollSteps({r, joined, selected}: {r: RoomModel; joined: boolean; selected?: string}) {
+  const [current, text] = nextStep(r, joined, selected);
+  return <section className="guide">
+    <ol className="payroll-steps" aria-label="Payroll progress">
+    {['Join room', 'Set up Safe', 'Fund Safe', 'Prepare', 'Approve', 'Send'].map((label, i) =>
       <li key={label} aria-current={current === i ? 'step' : undefined} className={i < current ? 'complete' : ''}>
         <span>0{i + 1}</span>{label}
       </li>)}
-  </ol>;
+    </ol>
+    <p role="status"><span className="eyebrow">Next</span>{text}</p>
+  </section>;
 }
 
 function Setup({r}: {r: RoomModel}) {
@@ -151,15 +187,17 @@ function Setup({r}: {r: RoomModel}) {
   </section>;
 }
 
-function Ledger({r}: {r: RoomModel}) {
+function Ledger({r, selected}: {r: RoomModel; selected?: string}) {
   const [history, setHistory] = useState<boolean>();
   const slips = r.room.slips.map((slip) => ({ slip, ...slipStatus(slip, r.safe!, r.room.slips) }));
   const pending = slips.filter(({state}) => ['waiting','queued','ready'].includes(state));
   const previous = slips.filter((s) => !pending.includes(s)).reverse();
   useEffect(() => { if (!pending.length) setHistory(undefined); }, [pending.length]);
-  const archived = history ?? (!pending.length && !!previous.length);
+  const archived = history ?? (previous.some(s => s.slip.hash === selected) || !pending.length && !!previous.length);
   const visible = archived ? previous : pending;
+  if (selected) visible.sort((a,b) => Number(b.slip.hash === selected) - Number(a.slip.hash === selected));
   return <section className="ledger">
+    {selected && !slips.some(s => s.slip.hash === selected) && <Problem message="This request is no longer in the room. Check the slip number before signing."/>}
     <div className="tabs">
       <button onClick={() => setHistory(false)} aria-pressed={!archived}>Pending <span>{pending.length}</span></button>
       <button onClick={() => setHistory(true)} aria-pressed={archived}>History <span>{previous.length}</span></button>
@@ -173,7 +211,7 @@ function Ledger({r}: {r: RoomModel}) {
   </section>;
 }
 
-export function RoomPage({secret}: {secret: string}) {
+export function RoomPage({secret, selected}: {secret: string; selected?: string}) {
   const r = useRoom(secret);
   useAlerts(r);
   const [modal, setModal] = useState<'invite' | 'payment' | 'backup'>();
@@ -231,7 +269,8 @@ export function RoomPage({secret}: {secret: string}) {
     {r.problem && <Problem message={r.problem} />}
     {saveProblem && <Problem message={saveProblem} />}
     {r.chainProblem && <Problem message={r.chainProblem} />}
-    {!trial && saved?.opened && !r.room.slips.length && (!r.safe || owner) && <PayrollSteps r={r} joined={mine}/>}
+    {!trial && (!r.safe || owner) && !r.problem && !r.chainProblem &&
+      <PayrollSteps r={r} joined={mine} selected={ledger ? undefined : selected}/>}
     <div className="desk">
       <aside>
         {r.address && <section className="balance">
@@ -250,12 +289,12 @@ export function RoomPage({secret}: {secret: string}) {
         </section>}
         <Identity r={r} backup={() => setModal('backup')}/>
       </aside>
-      {trial ? <div><TryRoom r={r} secret={secret} />{r.safe && !!r.room.slips.length && <Ledger r={r} />}</div>
-        : r.address ? (r.safe ? <Ledger key={ledger} r={r}/> : <Transit stage="Reading Safe through Nym…" />) : <Setup r={r} />}
+      {trial ? <div><TryRoom r={r} secret={secret} />{r.safe && !!r.room.slips.length && <Ledger r={r} selected={selected} />}</div>
+        : r.address ? (r.safe ? <Ledger key={ledger} r={r} selected={ledger ? undefined : selected}/> : <Transit stage="Reading Safe through Nym…" />) : <Setup r={r} />}
     </div>
     {r.safe && !owner && <p className="hint">This browser isn’t a Safe owner. You can read requests but can’t sign.</p>}
     {modal && <Modal title={{ invite: 'Invite signers', payment: 'New payment', backup: 'Wallet backup' }[modal]} close={close}>
-      {modal === 'invite' ? <Invite /> : modal === 'backup' ? <Backup /> : <NewPayment r={r} done={() => { setLedger(ledger + 1); close(); }} />}
+      {modal === 'invite' ? <Invite secret={secret}/> : modal === 'backup' ? <Backup /> : <NewPayment r={r} done={() => { setLedger(ledger + 1); close(); }} />}
     </Modal>}
   </main>;
 }

@@ -1,8 +1,11 @@
 .page-title { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:22px; margin:44px 0 32px }
 .page-title h1 { margin-top:14px }
 .page-title p { max-width:590px; margin-top:8px }
-.payroll-steps { list-style:none; margin:0 auto 30px; max-width:1140px; padding:0; display:grid; grid-template-columns:repeat(4,1fr); gap:10px }
-.payroll-steps li { border-top:3px solid var(--line); padding-top:9px; color:var(--mute); font-size:14px }
+.guide { max-width:1140px; margin:0 auto 30px }
+.guide p { display:flex; align-items:baseline; gap:12px; margin-top:14px; color:var(--ink); font-size:15px }
+.guide .eyebrow { color:#ae3818; font-weight:600 }
+.payroll-steps { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(6,1fr); gap:10px }
+.payroll-steps li { border-top:3px solid var(--line); padding-top:9px; color:var(--mute); font-size:14px; transition:border-color .35s }
 .payroll-steps span { font:500 12px var(--mono); margin-right:10px }
 .payroll-steps .complete { border-color:var(--green); color:var(--green) }
 .payroll-steps [aria-current] { border-color:var(--red); font-weight:650; color:var(--ink) }
@@ -117,8 +120,10 @@ details summary { cursor:pointer }
   .desk>* { width:100% }
   .desk aside { display:contents }
   .people,.wallet,.payee-link { order:2; margin:0 }
-  .payroll-steps { gap:6px; margin-bottom:22px }
-  .payroll-steps span { display:block; margin:0 0 4px }
+  .guide { margin-bottom:22px }
+  .guide p { font-size:14px }
+  .payroll-steps { gap:10px 6px; grid-template-columns:repeat(3,1fr) }
+  .payroll-steps span { margin-right:4px; font-size:11px }
   .payroll-steps li { font-size:13px }
   .balance { padding:14px 18px }
   .balance::before { height:65%; width:35%; right:-4%; left:auto; opacity:.3; mask-image:linear-gradient(to right,transparent,#000),url('./art/ridge.webp'); mask-composite:intersect; mask-size:cover }
@@ -131,7 +136,9 @@ details summary { cursor:pointer }
   .amount { margin-top:14px }
   .amount h3 { font-size:38px }
   .controls a { font-size:13px }
-  .controls button { padding:11px 18px }
+  .controls .action { flex:1 1 100px }
+  .controls button { width:100%; min-height:50px; padding:11px 14px }
+  .controls .action:has(#pay) { flex-basis:100% }
   .controls .action:has(.transit) { width:100% }
   dialog { padding:22px }
 }

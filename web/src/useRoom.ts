@@ -12,16 +12,36 @@ const POLL = 5000;
 type Stage = (text: string) => void;
 type Entries = NonNullable<Awaited<ReturnType<typeof unpack>>>[];
 
-async function fetchNew(k: RoomKeys, after: number) {
+async function fetchNew(k: RoomKeys, after: number, signal?: AbortSignal) {
   const out: { seq: number; entry: Entries[number] | null }[] = [];
   for (;;) {
-    const r = await mailGet(k.id, out.at(-1)?.seq ?? after);
+    signal?.throwIfAborted();
+    const r = await mailGet(k.id, out.at(-1)?.seq ?? after, signal);
     for (const { seq, data } of r.items ?? []) {
+      signal?.throwIfAborted();
       const text = await open(k, data).catch(() => '');
       out.push({ seq, entry: text ? await unpack(k.id, text) : null });
     }
     if (!r.more || !r.items?.length) return out;
   }
+}
+
+/** A dashboard read never joins a room, claims an expired link or posts a receipt. */
+export async function checkRoom(secret: string, expected: Address | undefined, owner: Address, signal: AbortSignal) {
+  const messages = await fetchNew(await roomKeys(secret), 0, signal);
+  const room = await buildRoom(messages.flatMap(({entry}) => entry ? [entry] : []));
+  const address = room.safes[0];
+  if (expected && (!address || !isAddressEqual(address, expected))) throw new Error('Room unavailable');
+  if (!address) return [];
+  signal.throwIfAborted();
+  const safe = await readSafe(address, signal);
+  signal.throwIfAborted();
+  return room.slips.flatMap(slip => {
+    if (!isAddressEqual(slip.payment.safe, address) || todo(slip, safe, room.slips, owner) !== 'sign') return [];
+    const {valid} = slipStatus(slip, safe, room.slips);
+    const {value, nonce} = slip.payment;
+    return [{hash: slip.hash, value, nonce, currency: unit(slip.payment), signed: valid.length, threshold: safe.threshold}];
+  });
 }
 
 export function useRoom(secret: string) {
