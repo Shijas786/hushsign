@@ -9,7 +9,7 @@ type Answer = (m: Message) => object | undefined;
 
 /** Stands in for the Nym client. `answer` plays our service, and returning nothing loses the message. */
 const nym = vi.hoisted(() => ({
-  up: true, down: [] as string[], dialled: [] as string[], starts: 0, stops: 0, sent: [] as unknown[], answer: (() => undefined) as (m: never) => object | undefined,
+  up: true, failure: 'no gateway', down: [] as string[], dialled: [] as string[], starts: 0, stops: 0, sent: [] as unknown[], answer: (() => undefined) as (m: never) => object | undefined,
 }));
 vi.mock('@nymproject/sdk-full-fat', () => ({
   createNymMixnetClient: async () => {
@@ -24,7 +24,7 @@ vi.mock('@nymproject/sdk-full-fat', () => ({
       client: {
         start: async ({ preferredGateway }: { preferredGateway: string }) => {
           nym.dialled.push(preferredGateway);
-          if (!nym.up || nym.down.includes(preferredGateway)) throw new Error('no gateway');
+          if (!nym.up || nym.down.includes(preferredGateway)) throw new Error(nym.failure);
           connected({ args: { address } });
         },
         stop: async () => { nym.stops++; },
@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.stubGlobal('Worker', class { terminate() {} });
   for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket']) vi.stubGlobal(name, direct);
   direct.mockClear();
-  Object.assign(nym, { up: true, down: [], dialled: [], starts: 0, stops: 0, sent: [], answer: () => undefined });
+  Object.assign(nym, { up: true, failure: 'no gateway', down: [], dialled: [], starts: 0, stops: 0, sent: [], answer: () => undefined });
 });
 afterEach(() => {
   // Nym's directory is the only host the app may reach directly.
@@ -303,4 +303,15 @@ test('a refused transaction is reported, not retried', async () => {
   const { chain } = await load();
   expect((await settle(chain.send(me, call))).error?.message).toContain('insufficient funds');
   expect(sent().flatMap((m) => m.calls).filter((c) => c.method === 'eth_sendRawTransaction')).toHaveLength(1);
+});
+
+test('a page left open across an update says so instead of trying other gateways', async () => {
+  const { chain } = await load();
+  nym.up = false;
+  for (const message of ['Failed to fetch dynamically imported module: /assets/a.js', 'error loading dynamically imported module: /assets/a.js', 'Importing a module script failed.']) {
+    nym.starts = 0;
+    nym.failure = message;
+    expect((await settle(chain.request({ method: 'eth_chainId', params: [] }))).error?.message).toBe(message);
+    expect(nym.starts).toBe(1);
+  }
 });
