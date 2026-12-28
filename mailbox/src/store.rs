@@ -1,6 +1,10 @@
 use anyhow::{ensure, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
 pub const MAX_ITEM: usize = 24 * 1024;
 /// A withdrawal is one proof and its notes, as hex.
@@ -10,6 +14,7 @@ const NULLIFIER: usize = 10 + 22 * 64;
 const MAX_WAITING: i64 = 50;
 const MAX_PER_ROOM: i64 = 500;
 const KEEP_SECS: i64 = 30 * 24 * 3600;
+const CLEAN_EVERY: Duration = Duration::from_secs(600);
 const MAX_TOTAL: i64 = 400 * 1024 * 1024;
 const PAGE_BYTES: usize = 24 * 1024;
 /// Our second signer funds a Safe for each visitor, so visits are limited.
@@ -23,7 +28,8 @@ pub struct Item {
     pub data: String,
 }
 
-pub struct Store(Connection);
+/// The connection, and when expired rooms were last removed.
+pub struct Store(Connection, Cell<Option<Instant>>);
 
 fn is_hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit())
@@ -47,7 +53,7 @@ impl Store {
                id TEXT PRIMARY KEY, data TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'new', tx TEXT,
                raw TEXT, at INTEGER NOT NULL DEFAULT (unixepoch()));",
         )?;
-        Ok(Self(db))
+        Ok(Self(db, Cell::new(None)))
     }
 
     /// Storing the same id twice is a no-op, so clients can safely resend.
@@ -55,11 +61,15 @@ impl Store {
         ensure!(is_hex(room, 64) && is_hex(id, 32), "bad room or id");
         ensure!(!data.is_empty() && data.len() <= MAX_ITEM, "bad size");
         // Rooms expire whole: an old message in an active room can still be needed.
-        self.0.execute(
-            "DELETE FROM items WHERE room IN
-               (SELECT room FROM items GROUP BY room HAVING max(at) < unixepoch() - ?1)",
-            [KEEP_SECS],
-        )?;
+        // This reads every message, so a full mailbox must not repeat it for each one.
+        if self.1.get().is_none_or(|last| last.elapsed() > CLEAN_EVERY) {
+            self.0.execute(
+                "DELETE FROM items WHERE room IN
+                   (SELECT room FROM items GROUP BY room HAVING max(at) < unixepoch() - ?1)",
+                [KEEP_SECS],
+            )?;
+            self.1.set(Some(Instant::now()));
+        }
         let used: i64 = self.0.query_row(
             "SELECT (page_count - freelist_count) * page_size
              FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()",
@@ -249,7 +259,10 @@ mod tests {
         )
         .unwrap();
         s.put(&a, &"2".repeat(32), "newer").unwrap();
-        assert_eq!(s.get(&a, 0).unwrap().0.len(), 3);
+        assert_eq!(s.get(&b, 0).unwrap().0.len(), 1);
+        s.1.set(None);
+        s.put(&a, &"3".repeat(32), "newest").unwrap();
+        assert_eq!(s.get(&a, 0).unwrap().0.len(), 4);
         assert!(s.get(&b, 0).unwrap().0.is_empty());
     }
 

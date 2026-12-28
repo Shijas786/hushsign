@@ -151,6 +151,16 @@ test('receipt timings exclude unrelated requests and keep no call parameters', a
   expect(batches).toEqual([{ what:'Payment and receipt', count:2, ms:expect.any(Number) }]);
 });
 
+test('answers too long for one message are asked for in halves', async () => {
+  const { chain } = await load();
+  service((m) => m.calls.length > 2 ? { error: 'the answer is too large' } : { results: m.calls.map((c) => ({ result: c.params[0] })) });
+  const ids = ['0x1', '0x2', '0x3', '0x4', '0x5'];
+  const { value } = await settle(Promise.all(ids.map((id) => chain.request({ method: 'eth_getTransactionReceipt', params: [id] }))));
+  expect(value).toEqual(ids);
+  service(() => ({ error: 'the answer is too large' }));
+  expect((await settle(chain.request({ method: 'eth_getTransactionReceipt', params: ['0x1'] }))).error?.message).toContain('too large');
+});
+
 test('only labels an IP comparison as same-echo when both URLs agree', async () => {
   const {net} = await load();
   vi.stubGlobal('location', {origin:'https://hushsign.vercel.app',host:'hushsign.vercel.app'});

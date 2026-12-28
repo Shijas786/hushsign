@@ -24,6 +24,16 @@ const ALLOWED: &[&str] = &[
 ];
 const MAX_CALLS: usize = 8;
 const MAX_REPLY: usize = 48 * 1024;
+/// The receipt of a five-person private payroll is about 60 KB, and it cannot be split.
+const MAX_SINGLE_REPLY: usize = 128 * 1024;
+
+fn max_reply(calls: usize) -> usize {
+    if calls == 1 {
+        MAX_SINGLE_REPLY
+    } else {
+        MAX_REPLY
+    }
+}
 
 #[derive(serde::Deserialize)]
 struct PoolRelay {
@@ -176,7 +186,7 @@ impl Relay {
             let mut body = Vec::new();
             while let Ok(Some(part)) = res.chunk().await {
                 ensure!(
-                    body.len() + part.len() <= MAX_REPLY,
+                    body.len() + part.len() <= max_reply(calls.len()),
                     "the answer is too large"
                 );
                 body.extend_from_slice(&part);
@@ -203,6 +213,12 @@ impl Relay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_long_receipt_fits_but_batches_stay_small() {
+        assert!(max_reply(1) > 100 * 1024);
+        assert_eq!(max_reply(2), MAX_REPLY);
+    }
 
     #[test]
     fn only_listed_calls_pass() {
